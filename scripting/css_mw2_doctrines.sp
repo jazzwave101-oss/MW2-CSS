@@ -3178,6 +3178,7 @@ void LoadModelMaterialDownloadManifest()
     }
 
     int added = 0;
+    int missingTextures = 0;
     char resource[PLATFORM_MAX_PATH];
     while (!manifest.EndOfFile() && manifest.ReadLine(resource, sizeof(resource)))
     {
@@ -3191,6 +3192,14 @@ void LoadModelMaterialDownloadManifest()
         }
         if (!FileExists(resource, true))
         {
+            // VTF paths are listed before the optional local texture archive
+            // may be installed. Report them in one summary rather than flooding
+            // the error log with a line per expected missing texture.
+            if (StrContains(resource, ".vtf", false) != -1)
+            {
+                missingTextures++;
+                continue;
+            }
             LogError("[CSS-MW2] Material/download resource listed but not found: %s", resource);
             continue;
         }
@@ -3198,7 +3207,8 @@ void LoadModelMaterialDownloadManifest()
         added++;
     }
     delete manifest;
-    LogMessage("[CSS-MW2] Registered %d extra model/material downloads from %s.", added, manifestPath);
+    LogMessage("[CSS-MW2] Registered %d extra model/material downloads from %s; %d listed VTF textures are still missing locally.",
+        added, manifestPath, missingTextures);
 }
 
 void PrecacheMW2Models()
