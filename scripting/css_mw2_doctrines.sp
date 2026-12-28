@@ -4758,6 +4758,166 @@ void PlayAirstrikeAmbience(bool helicopter, const float point[3])
     }
 }
 
+bool StartDropshipFlyby(int owner, const float target[3])
+{
+    if (!IsValidClient(owner, true))
+        return false;
+    PlayAirstrikeAmbience(false, target); // Same jet/overhead sound set as the Combine Gunship.
+    if (g_iDropshipModelIndex <= 0)
+    {
+        PrintToChat(owner, "\x04[MW2]\x01 Combine Dropship model missing; the troop/barrel ability will still run, but the aircraft visual needs models/combine_dropship.mdl and its companions.");
+        return false;
+    }
+
+    float direction[3], start[3], angles[3], zeroVelocity[3] = {0.0, 0.0, 0.0};
+    float yaw = GetRandomFloat(0.0, 6.283185);
+    direction[0] = Cosine(yaw);
+    direction[1] = Sine(yaw);
+    direction[2] = 0.0;
+    start[0] = target[0] - direction[0] * 1050.0;
+    start[1] = target[1] - direction[1] * 1050.0;
+    start[2] = target[2] + g_cvAircraftAltitude.FloatValue + 180.0;
+    GetVectorAngles(direction, angles);
+
+    int dropship = CreateManagedModelAsset(g_sDropshipModel, Asset_Gunship, GetClientUserId(owner),
+        GetClientTeam(owner), start, angles, g_cvAircraftHealth.FloatValue, 5.0);
+    if (dropship <= MaxClients || dropship >= MW2_MAX_ASSET_ENTS || !IsValidEntity(dropship))
+        return false;
+
+    g_iManagedAssetAttackMode[dropship] = AirAttack_None;
+    g_bManagedAssetAttackStarted[dropship] = true; // Fly across without launching a second scripted strike.
+    g_fManagedAssetExpires[dropship] = GetGameTime() + 5.0;
+    g_fManagedAssetNextTargetScan[dropship] = GetGameTime();
+    for (int axis = 0; axis < 3; axis++)
+    {
+        g_vManagedAssetTarget[dropship][axis] = target[axis];
+        g_vManagedAssetHomeTarget[dropship][axis] = target[axis];
+        g_vManagedAssetVelocity[dropship][axis] = direction[axis] * 850.0;
+    }
+    if (zeroVelocity[0] != 0.0) TeleportEntity(dropship, NULL_VECTOR, NULL_VECTOR, zeroVelocity);
+    return true;
+}
+
+bool StartAlienInvasion(int owner, const float target[3])
+{
+    if (!IsValidClient(owner, true) || GetClientTeam(owner) != TEAM_T
+        || GetClientRole(owner) != Role_Heavy || g_iDoctrine[owner] != Doctrine_Support)
+        return false;
+    if (g_fSupportCooldown[owner] > GetGameTime())
+        return false;
+
+    float ground[3];
+    SnapStrikePointToGround(target, ground);
+    StartDropshipFlyby(owner, ground);
+    for (int axis = 0; axis < 3; axis++)
+        g_vPendingReinforcementDropPoint[axis] = ground[axis];
+
+    if (!StartManagedReinforcementCall(owner, Role_Heavy, -1, 4, Reinforce_Combine_SMG, true))
+        return false;
+
+    g_fSupportCooldown[owner] = GetGameTime() + 180.0;
+    PrintToChatAll("\x04[MW2]\x03 %N\x01 has called in an ALIEN INVASION! Four Combine troops are dropping into the area.", owner);
+    return true;
+}
+
+bool StartExplosiveBarrelVolley(int owner, const float target[3])
+{
+    if (!IsValidClient(owner, true) || GetClientTeam(owner) != TEAM_T
+        || GetClientRole(owner) != Role_Demoman || g_iDoctrine[owner] != Doctrine_Support)
+        return false;
+    if (g_fSupportCooldown[owner] > GetGameTime())
+        return false;
+
+    float ground[3];
+    SnapStrikePointToGround(target, ground);
+    StartDropshipFlyby(owner, ground);
+
+    int created = 0;
+    bool useBarrelModel = g_iBarrelModelIndex > 0;
+    const int barrelCount = 7;
+    for (int i = 0; i < barrelCount; i++)
+    {
+        float requested[3], impact[3], start[3], velocity[3], angles[3];
+        requested[0] = ground[0] + GetRandomFloat(-210.0, 210.0);
+        requested[1] = ground[1] + GetRandomFloat(-210.0, 210.0);
+        requested[2] = ground[2];
+        SnapStrikePointToGround(requested, impact);
+        start[0] = impact[0];
+        start[1] = impact[1];
+        start[2] = impact[2] + 640.0 + float(i) * 18.0;
+        velocity[0] = 0.0;
+        velocity[1] = 0.0;
+        velocity[2] = 0.0; // TickPayload applies gravity until impact.
+        angles[0] = 0.0; angles[1] = GetRandomFloat(0.0, 360.0); angles[2] = 0.0;
+        const char[] modelPath = useBarrelModel ? g_sBarrelModel : g_sGrenadeModel;
+        int barrel = CreateManagedModelAsset(modelPath, Asset_Grenade, GetClientUserId(owner),
+            GetClientTeam(owner), start, angles, 18.0, 8.0);
+        if (barrel > MaxClients && barrel < MW2_MAX_ASSET_ENTS && IsValidEntity(barrel))
+        {
+            SetPayloadData(barrel, impact, velocity, 135.0, 280.0, false);
+            created++;
+        }
+        else
+        {
+            CreateTimer(1.45 + float(i) * 0.08, Timer_DelayedPayloadImpact,
+                CreateDataPackForPayload(GetClientUserId(owner), GetClientTeam(owner), impact, 135.0, 280.0, false), TIMER_FLAG_NO_MAPCHANGE);
+            created++;
+        }
+    }
+    if (created <= 0)
+        return false;
+
+    g_fSupportCooldown[owner] = GetGameTime() + 180.0;
+    if (!useBarrelModel)
+        PrintToChat(owner, "\x04[MW2]\x01 Explosive barrels are using the CS:S grenade visual fallback. Install the HL2 explosive barrel model for the intended look.");
+    PrintToChatAll("\x04[MW2]\x03 %N\x01 called an EXPLOSIVE VOLLEY! Seven explosive payloads are falling into the target area.", owner);
+    return true;
+}
+
+bool StartHelicopterSupport(int owner, const float target[3])
+{
+    if (!IsValidClient(owner, true) || GetClientTeam(owner) != TEAM_CT
+        || GetClientRole(owner) != Role_Sniper || g_iDoctrine[owner] != Doctrine_Support)
+        return false;
+    if (g_fSupportCooldown[owner] > GetGameTime())
+        return false;
+    if (g_iChopperModelIndex <= 0)
+    {
+        PrintToChat(owner, "\x04[MW2]\x01 Helicopter model unavailable. Install models/combine_helicopter.mdl and its companions.");
+        return false;
+    }
+
+    float ground[3];
+    SnapStrikePointToGround(target, ground);
+    PlayAirstrikeAmbience(true, ground);
+    float start[3], angles[3], initialVelocity[3] = {0.0, 0.0, 0.0};
+    float phase = GetRandomFloat(0.0, 6.283185);
+    start[0] = ground[0] + Cosine(phase) * 560.0;
+    start[1] = ground[1] + Sine(phase) * 560.0;
+    start[2] = ground[2] + g_cvAircraftAltitude.FloatValue;
+    float tangent[3] = {-Sine(phase), Cosine(phase), 0.0};
+    GetVectorAngles(tangent, angles);
+    int helicopter = CreateManagedModelAsset(g_sChopperModel, Asset_Chopper, GetClientUserId(owner),
+        GetClientTeam(owner), start, angles, g_cvAircraftHealth.FloatValue, 92.0);
+    if (helicopter <= MaxClients || helicopter >= MW2_MAX_ASSET_ENTS || !IsValidEntity(helicopter))
+        return false;
+
+    g_iManagedAssetAttackMode[helicopter] = AirAttack_Loitering;
+    g_bManagedAssetAttackStarted[helicopter] = true;
+    g_fManagedAssetExpires[helicopter] = GetGameTime() + 90.0;
+    g_fManagedAssetNextTargetScan[helicopter] = GetGameTime() - phase / 0.48;
+    g_fManagedAssetNextAttack[helicopter] = GetGameTime() + 0.75;
+    for (int axis = 0; axis < 3; axis++)
+    {
+        g_vManagedAssetTarget[helicopter][axis] = ground[axis];
+        g_vManagedAssetHomeTarget[helicopter][axis] = ground[axis];
+        g_vManagedAssetVelocity[helicopter][axis] = initialVelocity[axis];
+    }
+    g_fSupportCooldown[owner] = GetGameTime() + 180.0;
+    PrintToChatAll("\x04[MW2]\x03 %N\x01 called HELICOPTER SUPPORT! It will cover the marked area for 90 seconds.", owner);
+    return true;
+}
+
 void StartAirAttack(int client, const float target[3], int mode, bool useChopper, int payloadCount = -1, float damageOverride = 0.0, float radiusOverride = 0.0)
 {
     if (!IsValidClient(client, true))
@@ -5164,6 +5324,28 @@ void TickAircraft(int entity, float now)
 {
     float origin[3];
     GetEntPropVector(entity, Prop_Data, "m_vecOrigin", origin);
+
+    if (g_iManagedAssetAttackMode[entity] == AirAttack_Loitering)
+    {
+        float target[3];
+        for (int axis = 0; axis < 3; axis++) target[axis] = g_vManagedAssetTarget[entity][axis];
+        float phase = (now - g_fManagedAssetNextTargetScan[entity]) * 0.48;
+        float desired[3], velocity[3], angles[3];
+        desired[0] = target[0] + Cosine(phase) * 560.0;
+        desired[1] = target[1] + Sine(phase) * 560.0;
+        desired[2] = target[2] + g_cvAircraftAltitude.FloatValue;
+        for (int axis = 0; axis < 3; axis++)
+            velocity[axis] = (desired[axis] - origin[axis]) / AIR_ASSET_INTERVAL;
+        GetVectorAngles(velocity, angles);
+        TeleportEntity(entity, desired, angles, NULL_VECTOR);
+        if (now >= g_fManagedAssetNextAttack[entity])
+        {
+            FireAerialStrafe(entity, now);
+            g_fManagedAssetNextAttack[entity] = now + 1.0;
+        }
+        return;
+    }
+
     UpdateBomberSkeletonPursuit(entity, origin, now);
     float target[3];
     for (int axis = 0; axis < 3; axis++) target[axis] = g_vManagedAssetTarget[entity][axis];
