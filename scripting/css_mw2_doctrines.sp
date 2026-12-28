@@ -512,8 +512,8 @@ public void OnPluginStart()
     g_cvHL2NPCAntlionHealth = CreateConVar("sm_cssmw2_hl2npc_antlionguard_health", "1000", "Phoenix Antlion Guard health; requires the optional Linux NPC extension.", FCVAR_NONE, true, 100.0, true, 5000.0);
     g_cvSkinAutoAssign = CreateConVar("sm_cssmw2_skin_auto_assign", "1", "Assign doctrine roles from the player's selected CS:S player model.", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvSkinRoleMap[0] = CreateConVar("sm_cssmw2_skin_ct_gign_role", "4", "Role for CT GIGN skin: 1 SEAL, 2 Pyro, 3 SAS, 4 GIGN.", FCVAR_NONE, true, 1.0, true, 4.0);
-    g_cvSkinRoleMap[1] = CreateConVar("sm_cssmw2_skin_ct_gsg9_role", "2", "Role for CT GSG9 skin: 1 Soldier, 2 Pyro, 3 Sniper, 4 Medic.", FCVAR_NONE, true, 1.0, true, 4.0);
-    g_cvSkinRoleMap[2] = CreateConVar("sm_cssmw2_skin_ct_sas_role", "3", "Role for CT SAS skin: 1 Soldier, 2 Pyro, 3 Sniper, 4 Medic.", FCVAR_NONE, true, 1.0, true, 4.0);
+    g_cvSkinRoleMap[1] = CreateConVar("sm_cssmw2_skin_ct_gsg9_role", "2", "Role for CT GSG9/Pyro skin: 1 SEAL, 2 Pyro, 3 SAS, 4 GIGN.", FCVAR_NONE, true, 1.0, true, 4.0);
+    g_cvSkinRoleMap[2] = CreateConVar("sm_cssmw2_skin_ct_sas_role", "3", "Role for CT SAS skin: 1 SEAL, 2 Pyro, 3 SAS, 4 GIGN.", FCVAR_NONE, true, 1.0, true, 4.0);
     g_cvSkinRoleMap[3] = CreateConVar("sm_cssmw2_skin_ct_urban_role", "1", "Role for CT Urban/SEAL skin: 1 SEAL, 2 Pyro, 3 SAS, 4 GIGN.", FCVAR_NONE, true, 1.0, true, 4.0);
     g_cvSkinRoleMap[4] = CreateConVar("sm_cssmw2_skin_t_arctic_role", "5", "Role for T Arctic skin: 5 Heavy, 6 Demoman, 7 Engineer, 8 Scout.", FCVAR_NONE, true, 5.0, true, 8.0);
     g_cvSkinRoleMap[5] = CreateConVar("sm_cssmw2_skin_t_guerilla_role", "6", "Role for T Guerilla skin: 5 Heavy, 6 Demoman, 7 Engineer, 8 Scout.", FCVAR_NONE, true, 5.0, true, 8.0);
@@ -932,12 +932,12 @@ void GetConventionalRewardDescription(int role, int slot, char[] buffer, int max
         switch (role)
         {
             case Role_Soldier: strcopy(buffer, maxlen, "Calls in two 300-HP SEAL reinforcement bots equipped with M4A1 rifles.");
-            case Role_Pyro: strcopy(buffer, maxlen, "Calls in three 300-HP GSG-9 reinforcement bots using native CS:S weapon selection.");
-            case Role_Sniper: strcopy(buffer, maxlen, "Calls in two 300-HP SAS reinforcement bots using native CS:S weapon selection.");
+            case Role_Pyro: strcopy(buffer, maxlen, "Calls in three 300-HP GSG-9 bots equipped with MP5s, USPs and flashbangs.");
+            case Role_Sniper: strcopy(buffer, maxlen, "Calls in two 300-HP SAS bots equipped with M3 shotguns, USPs and smoke grenades.");
             case Role_Medic: strcopy(buffer, maxlen, "Calls in two 300-HP GIGN reinforcement bots equipped with the shield-mod weapon slot; the shield plugin is a separate client/server dependency.");
-            case Role_Heavy: strcopy(buffer, maxlen, "Calls in two 300-HP Arctic Avengers reinforcement bots using native CS:S weapon selection.");
+            case Role_Heavy: strcopy(buffer, maxlen, "Calls in two 300-HP Arctic Avengers bots equipped with AWPs, Desert Eagles and flashbangs.");
             case Role_Demoman: strcopy(buffer, maxlen, "Unleashes 15 classic HL2 zombies with 300 HP each; hostile to CT players. Requires NPCs-in-CS:S on Linux.");
-            case Role_Engineer: strcopy(buffer, maxlen, "Calls in two 300-HP Elite Crew reinforcement bots using native CS:S weapon selection.");
+            case Role_Engineer: strcopy(buffer, maxlen, "Calls in two 300-HP Elite Crew bots equipped with M249s, Desert Eagles and HE grenades.");
             case Role_Scout: strcopy(buffer, maxlen, "Calls in one 1000-HP HL2 Antlion Guard allied to T and hostile to CT. Requires NPCs-in-CS:S on Linux; unavailable on the current Windows setup.");
             default: strcopy(buffer, maxlen, "Calls in a skin-matched reinforcement unit.");
         }
@@ -1013,7 +1013,7 @@ void GetConventionalRewardDescription(int role, int slot, char[] buffer, int max
         {
             switch (slot)
             {
-                case 0: strcopy(buffer, maxlen, "Give every living Terrorist a C4 so multiple players can carry the objective; native CS:S bomb rules still govern actual planting.");
+                case 0: strcopy(buffer, maxlen, "Give every connected Terrorist a C4: living players receive it immediately, and dead players receive it on their next spawn this round.");
                 case 1: strcopy(buffer, maxlen, "Arms five explosive shells. While armed, aim at a surface and hold primary fire (M1); it fires on a 0.65-second cooldown.");
                 case 2: strcopy(buffer, maxlen, "Empty every CT's primary weapon clip and reserve ammunition for a short tactical blackout.");
             }
