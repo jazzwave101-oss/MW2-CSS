@@ -241,6 +241,8 @@ ConVar g_cvChopperModel;
 ConVar g_cvGunshipModel;
 ConVar g_cvDropshipModel;
 ConVar g_cvBarrelModel;
+ConVar g_cvCombineSMGModel;
+ConVar g_cvCombineShotgunModel;
 ConVar g_cvRocketModel;
 ConVar g_cvGrenadeModel;
 ConVar g_cvAPCHealth;
@@ -339,6 +341,8 @@ bool g_bTF2SentryModelActive;
 int g_iGunshipModelIndex = 0;
 int g_iDropshipModelIndex = 0;
 int g_iBarrelModelIndex = 0;
+int g_iCombineSMGModelIndex = 0;
+int g_iCombineShotgunModelIndex = 0;
 int g_iRocketModelIndex = 0;
 int g_iGrenadeModelIndex = 0;
 char g_sAPCModel[PLATFORM_MAX_PATH];
@@ -349,6 +353,8 @@ char g_sChopperModel[PLATFORM_MAX_PATH];
 char g_sGunshipModel[PLATFORM_MAX_PATH];
 char g_sDropshipModel[PLATFORM_MAX_PATH];
 char g_sBarrelModel[PLATFORM_MAX_PATH];
+char g_sCombineSMGModel[PLATFORM_MAX_PATH];
+char g_sCombineShotgunModel[PLATFORM_MAX_PATH];
 char g_sRocketModel[PLATFORM_MAX_PATH];
 char g_sGrenadeModel[PLATFORM_MAX_PATH];
 
@@ -518,6 +524,8 @@ public void OnPluginStart()
     g_cvGunshipModel = CreateConVar("sm_cssmw2_model_gunship", "models/gunship.mdl", "HL2 Combine Gunship model path; copy HL2 assets into cstrike/models.");
     g_cvDropshipModel = CreateConVar("sm_cssmw2_model_dropship", "models/combine_dropship.mdl", "Optional HL2 Combine Dropship visual; install model and companion files in CS:S.");
     g_cvBarrelModel = CreateConVar("sm_cssmw2_model_explosive_barrel", "models/props_c17/oildrum001_explosive.mdl", "Optional HL2 explosive barrel visual for the Guerilla Support drop.");
+    g_cvCombineSMGModel = CreateConVar("sm_cssmw2_model_combine_smg_soldier", "models/combine_soldier.mdl", "Optional HL2 Combine SMG soldier player model and companions for Alien Invasion.");
+    g_cvCombineShotgunModel = CreateConVar("sm_cssmw2_model_combine_shotgun_soldier", "models/combine_soldier_prisonguard.mdl", "Optional HL2 Combine shotgun soldier player model and companions for Alien Invasion.");
     g_cvRocketModel = CreateConVar("sm_cssmw2_model_rocket", "models/weapons/w_missile.mdl", "HL2 RPG missile world model path; may be replaced with a compatible TF2 projectile model.");
     g_cvGrenadeModel = CreateConVar("sm_cssmw2_model_grenade", "models/w_hegrenade.mdl", "CS:S HE grenade world model path for scripted payloads.");
     g_cvAPCHealth = CreateConVar("sm_cssmw2_apc_health", "10000.0", "APC hit points; the convoy is a heavily armored objective.", FCVAR_NONE, true, 100.0, true, 50000.0);
@@ -3486,6 +3494,8 @@ void PrecacheMW2Models()
     g_cvGunshipModel.GetString(g_sGunshipModel, sizeof(g_sGunshipModel));
     g_cvDropshipModel.GetString(g_sDropshipModel, sizeof(g_sDropshipModel));
     g_cvBarrelModel.GetString(g_sBarrelModel, sizeof(g_sBarrelModel));
+    g_cvCombineSMGModel.GetString(g_sCombineSMGModel, sizeof(g_sCombineSMGModel));
+    g_cvCombineShotgunModel.GetString(g_sCombineShotgunModel, sizeof(g_sCombineShotgunModel));
     g_cvRocketModel.GetString(g_sRocketModel, sizeof(g_sRocketModel));
     g_cvGrenadeModel.GetString(g_sGrenadeModel, sizeof(g_sGrenadeModel));
 
@@ -3526,6 +3536,8 @@ void PrecacheMW2Models()
     g_iGunshipModelIndex = PrecacheMW2ModelPath(g_sGunshipModel, "Combine Gunship");
     g_iDropshipModelIndex = PrecacheMW2ModelPath(g_sDropshipModel, "Combine Dropship");
     g_iBarrelModelIndex = PrecacheMW2ModelPath(g_sBarrelModel, "HL2 explosive barrel");
+    g_iCombineSMGModelIndex = PrecacheMW2ModelPath(g_sCombineSMGModel, "Combine SMG soldier");
+    g_iCombineShotgunModelIndex = PrecacheMW2ModelPath(g_sCombineShotgunModel, "Combine shotgun soldier");
     g_iRocketModelIndex = PrecacheMW2ModelPath(g_sRocketModel, "HL2 RPG missile");
     g_iGrenadeModelIndex = PrecacheMW2ModelPath(g_sGrenadeModel, "HL2 grenade");
     // The stock CS:S grenade world model is a recognizable fallback for missing HL2 missile/grenade assets.
@@ -6560,6 +6572,7 @@ void ResetManagedBotState(int client)
 {
     g_bManagedBot[client] = false;
     g_bManagedBotLoadoutQueued[client] = false;
+    g_bManagedBotAirDropping[client] = false;
     g_bReinforcementKickIssued[client] = false;
     g_fReinforcementNextKickAttempt[client] = 0.0;
     g_iManagedBotOwnerUserId[client] = 0;
@@ -6583,7 +6596,8 @@ int CountManagedBots()
     return count;
 }
 
-bool StartManagedReinforcementCall(int client, int role, int rewardSlot, int count)
+bool StartManagedReinforcementCall(int client, int role, int rewardSlot, int count,
+    int customKind = Reinforce_None, bool airDrop = false)
 {
     if (!g_cvReinforcementsEnabled.BoolValue)
     {
@@ -6632,7 +6646,7 @@ bool StartManagedReinforcementCall(int client, int role, int rewardSlot, int cou
         return false;
     }
 
-    int team = GetClientTeam(client);
+    int team = airDrop ? TEAM_T : GetClientTeam(client);
     if (team != TEAM_CT && team != TEAM_T)
         return false;
 
@@ -6644,7 +6658,8 @@ bool StartManagedReinforcementCall(int client, int role, int rewardSlot, int cou
     g_iPendingReinforcementGroup = g_iNextReinforcementGroup;
     g_iPendingReinforcementOwnerUserId = GetClientUserId(client);
     g_iPendingReinforcementRole = role;
-    g_iPendingReinforcementKind = GetReinforcementKindForRole(role);
+    g_iPendingReinforcementKind = (customKind != Reinforce_None) ? customKind : GetReinforcementKindForRole(role);
+    g_bPendingReinforcementAirDrop = airDrop;
     g_iPendingReinforcementTeam = team;
     g_iPendingReinforcementExpected = count;
     g_iPendingReinforcementSpawned = 0;
@@ -6653,11 +6668,16 @@ bool StartManagedReinforcementCall(int client, int role, int rewardSlot, int cou
     g_iPendingBotPollCount = 0;
     g_fNextReinforcementBotAt = GetGameTime();
 
-    // Reserve the stock while the native bot manager creates the squad. If the
-    // bot command fails, the partial group is removed and the reward refunded.
-    g_iRewardStock[client][role][rewardSlot]--;
+    // Reserve conventional reward stock only for actual killstreak call-ins.
+    // Support waves use rewardSlot -1 and never consume Conventional stock.
     char reward[80];
-    GetConventionalRewardName(role, rewardSlot, reward, sizeof(reward));
+    if (rewardSlot >= 0)
+    {
+        g_iRewardStock[client][role][rewardSlot]--;
+        GetConventionalRewardName(role, rewardSlot, reward, sizeof(reward));
+    }
+    else
+        strcopy(reward, sizeof(reward), airDrop ? "Alien Invasion" : "Support Reinforcements");
     PrintToChatAll("\x04[MW2]\x03 %N\x01 called in %s (%d CS:S reinforcement bot(s))!", client, reward, count);
     SpawnNextManagedReinforcementBot();
     return true;
@@ -6715,7 +6735,14 @@ public Action Timer_ReinforcementManager(Handle timer)
             g_iManagedBotOwnerUserId[bot] = g_iPendingReinforcementOwnerUserId;
             g_iManagedBotGroup[bot] = g_iPendingReinforcementGroup;
             g_iManagedBotRole[bot] = g_iPendingReinforcementRole;
-            g_iManagedBotKind[bot] = g_iPendingReinforcementKind;
+            int waveIndex = g_iPendingReinforcementSpawned;
+            if (g_bPendingReinforcementAirDrop)
+                g_iManagedBotKind[bot] = (waveIndex < 2) ? Reinforce_Combine_SMG : Reinforce_Combine_Shotgun;
+            else
+                g_iManagedBotKind[bot] = g_iPendingReinforcementKind;
+            g_bManagedBotAirDropping[bot] = g_bPendingReinforcementAirDrop;
+            for (int axis = 0; axis < 3; axis++)
+                g_vManagedBotDropPoint[bot][axis] = g_vPendingReinforcementDropPoint[axis];
             g_fManagedBotExpires[bot] = GetGameTime() + g_cvReinforcementLifetime.FloatValue;
             g_fManagedBotNextSupport[bot] = GetGameTime() + 1.0;
             g_fManagedBotNextKillstreak[bot] = GetGameTime() + 4.0;
@@ -6731,7 +6758,17 @@ public Action Timer_ReinforcementManager(Handle timer)
             }
 
             if (IsPlayerAlive(bot))
+            {
+                if (g_bManagedBotAirDropping[bot])
+                {
+                    float dropOrigin[3], dropVelocity[3] = {0.0, 0.0, -260.0};
+                    dropOrigin[0] = g_vManagedBotDropPoint[bot][0] + GetRandomFloat(-95.0, 95.0);
+                    dropOrigin[1] = g_vManagedBotDropPoint[bot][1] + GetRandomFloat(-95.0, 95.0);
+                    dropOrigin[2] = g_vManagedBotDropPoint[bot][2] + 440.0 + float(waveIndex % 2) * 48.0;
+                    TeleportEntity(bot, dropOrigin, NULL_VECTOR, dropVelocity);
+                }
                 QueueManagedBotLoadout(bot);
+            }
 
             if (forcedLiveSpawn)
                 PrintToChatAll("\x04[MW2]\x01 %N's reinforcements have entered the live round!", bot);
@@ -6789,6 +6826,23 @@ public Action Timer_ReinforcementManager(Handle timer)
 
         if (!IsPlayerAlive(client))
             continue;
+        if (g_bManagedBotAirDropping[client])
+        {
+            float botOrigin[3];
+            GetClientAbsOrigin(client, botOrigin);
+            if ((GetEntityFlags(client) & FL_ONGROUND) != 0
+                || botOrigin[2] <= g_vManagedBotDropPoint[client][2] + 24.0)
+            {
+                g_bManagedBotAirDropping[client] = false;
+            }
+            else
+            {
+                float fallingVelocity[3];
+                GetEntPropVector(client, Prop_Data, "m_vecVelocity", fallingVelocity);
+                fallingVelocity[2] = -260.0;
+                TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, fallingVelocity);
+            }
+        }
         int botRole = g_iManagedBotRole[client];
         if (botRole == Role_None)
             continue;
@@ -7013,6 +7067,10 @@ public Action Timer_ApplyManagedBotLoadout(Handle timer, any userId)
     GetRolePlayerModel(role, roleModel, sizeof(roleModel));
     if (roleModel[0] != '\0' && FileExists(roleModel, true))
         SetEntityModel(bot, roleModel);
+    if (g_iManagedBotKind[bot] == Reinforce_Combine_SMG && g_iCombineSMGModelIndex > 0)
+        SetEntityModel(bot, g_sCombineSMGModel);
+    else if (g_iManagedBotKind[bot] == Reinforce_Combine_Shotgun && g_iCombineShotgunModelIndex > 0)
+        SetEntityModel(bot, g_sCombineShotgunModel);
 
     SetManagedBotHealth(bot, 300);
     EquipManagedReinforcementLoadout(bot);
@@ -7563,10 +7621,14 @@ void CompletePendingReinforcementCall()
     if (owner > 0 && IsClientInGame(owner))
     {
         char reward[80];
-        GetConventionalRewardName(g_iPendingReinforcementRole, g_iPendingReinforcementRewardSlot, reward, sizeof(reward));
+        if (g_iPendingReinforcementRewardSlot >= 0)
+            GetConventionalRewardName(g_iPendingReinforcementRole, g_iPendingReinforcementRewardSlot, reward, sizeof(reward));
+        else
+            strcopy(reward, sizeof(reward), g_bPendingReinforcementAirDrop ? "Alien Invasion" : "Support reinforcements");
         PrintToChat(owner, "\x04[MW2]\x01 %s deployed: %d/%d reinforcement bots joined your team. They remain for %.0f seconds.",
             reward, g_iPendingReinforcementSpawned, g_iPendingReinforcementExpected, g_cvReinforcementLifetime.FloatValue);
     }
+    g_bPendingReinforcementAirDrop = false;
     g_bReinforcementPending = false;
     g_bWaitingForPendingBot = false;
     g_sPendingBotName[0] = '\0';
@@ -7590,9 +7652,15 @@ void FailPendingReinforcementCall(const char[] reason)
     {
         int role = g_iPendingReinforcementRole;
         int slot = g_iPendingReinforcementRewardSlot;
-        g_iRewardStock[owner][role][slot]++;
-        PrintToChat(owner, "\x04[MW2]\x01 Reinforcement call-in failed: %s. Your reward has been returned.", reason);
+        if (slot >= 0)
+        {
+            g_iRewardStock[owner][role][slot]++;
+            PrintToChat(owner, "\x04[MW2]\x01 Reinforcement call-in failed: %s. Your reward has been returned.", reason);
+        }
+        else
+            PrintToChat(owner, "\x04[MW2]\x01 Support reinforcement deployment failed: %s.", reason);
     }
+    g_bPendingReinforcementAirDrop = false;
     LogError("[CSS-MW2] Reinforcement group %d failed after %d/%d bots: %s.",
         group, g_iPendingReinforcementSpawned, g_iPendingReinforcementExpected, reason);
     g_bReinforcementPending = false;
