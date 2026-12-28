@@ -465,6 +465,12 @@ void Market_InitializeClient(int client)
     if (!IsValidClient(client) || g_bMarketInitialized[client])
         return;
 
+    // Fake clients can enter OnClientPutInServer before CS:S has finished
+    // creating m_iAccount. Do not latch "initialized" until the property exists;
+    // the delayed spawn loadout will retry once the player is fully spawned.
+    if (!HasEntProp(client, Prop_Send, "m_iAccount"))
+        return;
+
     int startCash = (g_cvMarketStartCash != null) ? g_cvMarketStartCash.IntValue : 8000;
     Market_SetCash(client, startCash);
     g_bMarketInitialized[client] = true;
@@ -833,7 +839,40 @@ bool Market_BuyByClass(int client, const char[] classname, bool quiet = true)
     int weaponId = Market_FindWeaponIdByClass(classname);
     if (weaponId < 0)
         return false;
-    return Market_BuyWeapon(client, weaponId, quiet);
+    bool bought = Market_BuyWeapon(client, weaponId, quiet);
+    if (!bought && IsValidClient(client, true) && IsFakeClient(client))
+        bought = Market_GiveBotFallbackWeapon(client, weaponId);
+    return bought;
+}
+
+bool Market_GiveBotFallbackWeapon(int client, int weaponId)
+{
+    if (!IsValidClient(client, true) || !IsFakeClient(client)
+        || weaponId < 0 || weaponId >= MARKET_WEAPON_COUNT)
+        return false;
+
+    int slot = g_iMarketWeaponSlot[weaponId];
+    int existing = GetPlayerWeaponSlot(client, slot);
+    if (existing > MaxClients && IsValidEntity(existing))
+        return true;
+
+    // A bot should never be left with only a knife because its money property
+    // or native purchase path was not ready on its first spawn frame.
+    g_bMarketInternalGive[client] = true;
+    int weapon = GivePlayerItem(client, g_sMarketWeaponClass[weaponId]);
+    g_bMarketInternalGive[client] = false;
+
+    if (weapon <= MaxClients || !IsValidEntity(weapon))
+        return false;
+
+    if (!Market_StoreOwnedWeapon(client, weapon, slot))
+    {
+        RemovePlayerItem(client, weapon);
+        RemoveEntity(weapon);
+        return false;
+    }
+
+    return true;
 }
 
 void Market_EquipBotRole(int client, int role)
@@ -842,7 +881,7 @@ void Market_EquipBotRole(int client, int role)
         return;
 
     int primary = Market_MP5;
-    int secondary = Market_USP;
+    int secondary = (GetClientTeam(client) == CS_TEAM_T) ? Market_Glock : Market_USP;
     switch (role)
     {
         case Role_Soldier: primary = Market_M4A1;
@@ -855,8 +894,24 @@ void Market_EquipBotRole(int client, int role)
         case Role_Scout: primary = Market_Scout;
     }
 
-    Market_BuyWeapon(client, secondary, true);
-    Market_BuyWeapon(client, primary, true);
+    Market_InitializeClient(client);
+    if (!Market_BuyWeapon(client, secondary, true))
+        Market_GiveBotFallbackWeapon(client, secondary);
+    if (!Market_BuyWeapon(client, primary, true))
+        Market_GiveBotFallbackWeapon(client, primary);
+
+    // Prefer the role's primary as the active weapon. If its market purchase
+    // failed and its direct fallback could not be created, give the bot an MP5.
+    int primaryEnt = GetPlayerWeaponSlot(client, 0);
+    if (primaryEnt <= MaxClients || !IsValidEntity(primaryEnt))
+    {
+        if (!Market_GiveBotFallbackWeapon(client, Market_MP5))
+            LogError("[CSS-MW2] Could not give bot %N a primary weapon (role %d).", client, role);
+        primaryEnt = GetPlayerWeaponSlot(client, 0);
+    }
+
+    if (primaryEnt > MaxClients && IsValidEntity(primaryEnt))
+        EquipPlayerWeapon(client, primaryEnt);
 }
 
 int Market_GetTeamAmmoCost()
