@@ -20,7 +20,7 @@
   - Arctic: AWP, Deagle, flash.
   - Elite Crew: M249, Deagle, HE.
   - Combine assault wave: two MP5 soldiers and two M3 shotgun soldiers.
-- The GIGN shield requires the separate Bulletproof Shield plugin and its bot companion plugin. The GameBanana page categorizes it as a Dual Elites weapon mod; the downloadable archive/API is not available for verification here, so the classname and bot integration remain provisional. The project does not bundle it.
+- The GIGN shield requires the separate Bulletproof Shield mod. The GameBanana page categorizes it as a Dual Elites weapon mod; the downloadable archive/API is not available for verification here, so the classname and bot integration remain provisional. `weapon_elite` is the current configurable default assumption, not a verified mod classname. The project does not bundle it.
 
 ## CT Conventional changes
 - SEAL (Urban skin): Assault APC, Precision Airstrike, Attack Helicopter, SEAL M4A1 reinforcement team.
@@ -47,5 +47,5 @@ These model assets are not part of the supplied TF2 buildables package. Missing 
 
 ## Platform limitations and validation
 - The Antlion Guardian and Zombie Swarm still depend on the NPCs-in-CS:S extension, which is Linux-only in the current project documentation and unavailable in the user's Windows x64 setup.
-- Giving C4 to every living Terrorist is implemented through CS:S `weapon_c4`; actual multi-carrier/multi-site planting remains subject to native CS:S bomb rules and needs live verification.
-- The latest dev7 source adds a first-person tactical C4 distribution that includes dead Terrorists on their next spawn, an optional Combine Gunship engine-loop sound for the Dropship, an aircraft visual fallback for SAS Helicopter Support, and explicit primary-weapon selection for reinforcement bots. A fresh compile and Windows x64 live test are required after these additions. Test APC landing/collision, marker visibility, bot weapons, shield dependency, dropship, barrel payloads, C4 distribution, and both teams in the Windows x64 listen server.
+- Phoenix Tactical C4 Distribution gives connected living Terrorists `weapon_c4` immediately and connected dead Terrorists one on their next spawn in the same round. Whether the mode allows multiple carriers to plant separate sites remains subject to native CS:S bomb rules and needs live verification.
+- GitHub Actions run #86 compiled this exact PR head with SourceMod 1.13.0.7481: 0 errors and 252 warnings. The latest dev7 source also adds first-person tactical C4 distribution for dead Terrorists on their next spawn, an optional Combine Gunship engine-loop sound for the Dropship, an aircraft visual fallback for SAS Helicopter Support, and explicit primary-weapon selection for reinforcement bots. Compilation does not verify gameplay; a Windows x64 live test is still required. Test APC landing/collision, marker visibility, bot weapons, shield dependency, dropship, barrel payloads, C4 distribution, and both teams in the Windows x64 listen server.
