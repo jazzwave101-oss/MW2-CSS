@@ -2235,6 +2235,28 @@ int StripCTPrimaryAmmo()
     return affected;
 }
 
+void SetClientInvisible(int client, bool invisible)
+{
+    if (!IsValidClient(client))
+        return;
+
+    int alpha = invisible ? 0 : 255;
+    SetEntityRenderMode(client, invisible ? RENDER_TRANSCOLOR : RENDER_NORMAL);
+    SetEntityRenderColor(client, 255, 255, 255, alpha);
+
+    // Hide the attached weapon models too, otherwise the invisible player can
+    // still be tracked by their floating rifle/pistol. Restore their normal alpha
+    // when the three-second effect ends.
+    for (int slot = 0; slot <= 4; slot++)
+    {
+        int weapon = GetPlayerWeaponSlot(client, slot);
+        if (weapon <= MaxClients || !IsValidEntity(weapon))
+            continue;
+        SetEntityRenderMode(weapon, invisible ? RENDER_TRANSCOLOR : RENDER_NORMAL);
+        SetEntityRenderColor(weapon, 255, 255, 255, alpha);
+    }
+}
+
 void ExecuteNonTargetReward(int client, int role, int slot)
 {
     char reward[80];
@@ -2287,8 +2309,7 @@ void ExecuteNonTargetReward(int client, int role, int slot)
     else if (role == Role_Engineer && slot == 1)
     {
         g_fInvisibilityUntil[client] = GetGameTime() + 3.0;
-        SetEntityRenderMode(client, RENDER_TRANSCOLOR);
-        SetEntityRenderColor(client, 255, 255, 255, 0);
+        SetClientInvisible(client, true);
         PrintToChat(client, "\x04[MW2]\x01 Tactical Invisibility active for 3 seconds.");
     }
     else if (role == Role_Scout && slot == 0)
@@ -2833,8 +2854,7 @@ public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
         g_fSpeedBuffUntil[client] = 0.0;
         g_fScoutRageUntil[client] = 0.0;
         g_fInvisibilityUntil[client] = 0.0;
-        SetEntityRenderMode(client, RENDER_NORMAL);
-        SetEntityRenderColor(client, 255, 255, 255, 255);
+        SetClientInvisible(client, false);
         g_bScoutDoubleJumpUsed[client] = false;
         g_bScoutJumpHeld[client] = false;
         SetClientMoveMultiplier(client, 1.0);
@@ -2856,8 +2876,7 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
         g_fSpeedBuffUntil[victim] = 0.0;
         g_fScoutRageUntil[victim] = 0.0;
         g_fInvisibilityUntil[victim] = 0.0;
-        SetEntityRenderMode(victim, RENDER_NORMAL);
-        SetEntityRenderColor(victim, 255, 255, 255, 255);
+        SetClientInvisible(victim, false);
         g_bScoutDoubleJumpUsed[victim] = false;
         g_bScoutJumpHeld[victim] = false;
         SetClientMoveMultiplier(victim, 1.0);
@@ -3173,8 +3192,7 @@ public Action Timer_SupportEffects(Handle timer)
         if (g_fInvisibilityUntil[client] > 0.0 && now >= g_fInvisibilityUntil[client])
         {
             g_fInvisibilityUntil[client] = 0.0;
-            SetEntityRenderMode(client, RENDER_NORMAL);
-            SetEntityRenderColor(client, 255, 255, 255, 255);
+            SetClientInvisible(client, false);
         }
         if (g_iDoctrine[client] != Doctrine_Support)
         {
