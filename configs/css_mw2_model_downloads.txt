@@ -151,3 +151,7 @@ models/combine_soldier_prisonguard.dx90.vtx
 models/props_c17/oildrum001_explosive.mdl
 models/props_c17/oildrum001_explosive.vvd
 models/props_c17/oildrum001_explosive.dx90.vtx
+
+; Optional Half-Life 2 Combine Gunship engine loop used by Alien Invasion Dropship.
+; Copy this loose file to cstrike/sound/npc/combine_gunship/ on server and clients.
+sound/npc/combine_gunship/gunship_engine_loop3.wav
