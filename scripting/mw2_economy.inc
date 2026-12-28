@@ -184,7 +184,7 @@ void Market_OnPluginStart()
 
     RegConsoleCmd("sm_buy", Market_CmdBuy, "Open the native Counter-Strike: Source buy HUD.");
     RegConsoleCmd("sm_market", Market_CmdBuy, "Alias for the native CS:S buy HUD.");
-    RegConsoleCmd("sm_ammo", Market_CmdAmmo, "Resupply reserve ammunition for living teammates.");
+    RegConsoleCmd("sm_ammo", Market_CmdAmmo, "Engineer-only whole-team reserve ammunition resupply.");
 
     BuildPath(Path_SM, g_sMarketDataPath, sizeof(g_sMarketDataPath), "data/cssmw2_market.kv");
     for (int weaponId = 0; weaponId < MARKET_WEAPON_COUNT; weaponId++)
@@ -582,17 +582,12 @@ bool Market_IsOwnedWeaponEntity(int client, int weapon)
 
 int Market_FindWeaponIdByClass(const char[] classname)
 {
+    // Do not call CS_GetTranslatedWeaponAlias here. On this Windows x64 CS:S
+    // build the CSTRIKE extension cannot resolve that optional signature, and
+    // the native logs an error every time the price/purchase hooks ask for it.
+    // Our own weapon catalogue already maps classnames and buy aliases.
     char normalized[64];
     strcopy(normalized, sizeof(normalized), classname);
-
-    if (GetFeatureStatus(FeatureType_Native, "CS_GetTranslatedWeaponAlias") == FeatureStatus_Available)
-    {
-        char translated[64];
-        CS_GetTranslatedWeaponAlias(classname, translated, sizeof(translated));
-        if (translated[0] != '\0')
-            strcopy(normalized, sizeof(normalized), translated);
-    }
-
     ReplaceString(normalized, sizeof(normalized), "weapon_", "", false);
 
     for (int i = 0; i < MARKET_WEAPON_COUNT; i++)
@@ -607,6 +602,19 @@ int Market_FindWeaponIdByClass(const char[] classname)
             return i;
     }
     return -1;
+}
+
+bool Market_IsDefaultStarterPistol(int client, const char[] classname)
+{
+    if (!IsValidClient(client))
+        return false;
+
+    int team = GetClientTeam(client);
+    if (team == CS_TEAM_CT && StrEqual(classname, "weapon_usp", false))
+        return true;
+    if (team == CS_TEAM_T && StrEqual(classname, "weapon_glock", false))
+        return true;
+    return false;
 }
 
 int Market_FindInventoryWeapon(int client, int weaponId)
@@ -715,7 +723,8 @@ public Action Market_OnWeaponCanUse(int client, int weapon)
 
     // Knife and objective C4 remain native/free. The default CS:S buy commands
     // remain enabled; all other inventory entries must be owned by this player.
-    if (StrEqual(classname, "weapon_knife", false) || StrEqual(classname, "weapon_c4", false))
+    if (StrEqual(classname, "weapon_knife", false) || StrEqual(classname, "weapon_c4", false)
+        || Market_IsDefaultStarterPistol(client, classname))
         return Plugin_Continue;
 
     int weaponId = Market_FindWeaponIdByClass(classname);
@@ -747,6 +756,23 @@ bool Market_BuyWeapon(int client, int weaponId, bool quiet = false)
     // are independent purchases and may be carried together.
     if (slot == 0 || slot == 1)
         Market_RemoveClaimsForSlot(client, slot);
+
+    // A native CT/T starter pistol is not a market-owned weapon. Remove it
+    // only when the player buys a replacement sidearm.
+    if (slot == 1)
+    {
+        int starter = GetPlayerWeaponSlot(client, 1);
+        if (starter > MaxClients && IsValidEntity(starter))
+        {
+            char currentClass[64];
+            if (GetEntityClassname(starter, currentClass, sizeof(currentClass))
+                && Market_IsDefaultStarterPistol(client, currentClass))
+            {
+                RemovePlayerItem(client, starter);
+                RemoveEntity(starter);
+            }
+        }
+    }
 
     g_bMarketInternalGive[client] = true;
     int weapon = GivePlayerItem(client, g_sMarketWeaponClass[weaponId]);
@@ -850,6 +876,12 @@ bool Market_RefillTeamAmmo(int client)
 {
     if (!IsValidClient(client, true))
         return false;
+
+    if (GetClientRole(client) != Role_Engineer)
+    {
+        PrintToChat(client, "\x04[MW2 Market]\x01 Whole-team ammo resupply is an Engineer-only service.");
+        return false;
+    }
 
     int team = GetClientTeam(client);
     if (team != CS_TEAM_T && team != CS_TEAM_CT)
