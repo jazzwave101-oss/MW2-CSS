@@ -1,6 +1,6 @@
 # Feature specifications and implementation status
 
-Status labels: **Built** means code is present and compiles; **Live-tested** means it has been exercised in the target CS:S server. v0.7.1 is compile-verified but not yet live-gameplay-verified.
+Status labels: **Built** means code is present and compiles; **Live-tested** means it has been exercised in the target CS:S server. The v0.7.2 command/help/loadout changes are awaiting CI and in-game verification.
 
 ## Native buy HUD and dynamic weapon economy — built
 
@@ -22,6 +22,15 @@ Status labels: **Built** means code is present and compiles; **Live-tested** mea
 - Bots buy their reinforcement weapons through the market.
 - Live testing still needed for target selection, affordability and behavior on crowded servers.
 
+## Unified killstreak / Support menu and loadout stripping — implemented, validation pending
+
+- `!ks` opens the relevant menu for the active doctrine: Conventional reward stock or Support perk tiers.
+- `!perks` is retained as an alias to the same doctrine-aware menu.
+- `!ks 1-4` selects a Conventional reward or a Support tier; active Support abilities require the player to be alive.
+- `!help` now puts suggested client-console binds and the most-used commands on its first page, followed by the role reference pages.
+- Default primary, sidearm and grenade slots are stripped as soon as a role is detected, including while the player is waiting to choose a doctrine. A live class/skin change also removes the old loadout. Standard knife and objective C4 remain utility exceptions.
+- Suggested key bindings are examples displayed in help; the server does not silently modify a player's client config.
+
 ## Reinforcement insertion and lifetime — built
 
 - Managed CS:S reinforcement bots last 180 seconds by default.
@@ -42,9 +51,9 @@ Status labels: **Built** means code is present and compiles; **Live-tested** mea
 - Current visual fallback is CS:S/HL2. Optional TF2 model path is available through the existing sentry model convar.
 - Actual TF2 wrench animation/metal accounting, construction upgrades, pose-parameter turret-head rotation, muzzle attachments, Wrangler shield and sapper behavior remain future improvements.
 
-## TF2 Skeleton — source audited, gameplay implementation planned
+## TF2 Skeleton — source audited, gameplay implementation deferred
 
-Valve's public TF2 source has been inspected. Normal Skeleton: 50 HP, 300 run speed, 50 range/30 damage melee and 0.8–1.2 second attacks; Mini Skeleton: 0.5 scale, 40 range/20 damage; a normal Skeleton death spawns three minis. The source uses TF2 NextBot/nav mesh, so the first CS:S adaptation will use native CS:S bots for real navmesh movement and custom melee behavior.
+The TF2 Skeleton server code was inspected for reference, but no Skeleton NPC implementation is planned in the current scope. Existing scripted APC, Helicopter and Gunship call-ins remain the route for vehicle-style battlefield support.
 
 ## TF2 assets and native entities — planned
 
