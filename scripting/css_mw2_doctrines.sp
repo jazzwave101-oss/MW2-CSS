@@ -3559,6 +3559,62 @@ bool FindTeamSpawnRoomAnchor(int team, float spawn[3], float spawnAngles[3])
     return found;
 }
 
+bool FindOpenAPCSpawn(int team, float spawn[3], float spawnAngles[3])
+{
+    float anchor[3], anchorAngles[3];
+    if (!FindTeamSpawnRoomAnchor(team, anchor, anchorAngles)) return false;
+    static const float rings[5] = {0.0, 128.0, 224.0, 320.0, 416.0};
+    float bestScore = -999999.0;
+    bool found = false;
+    for (int ring = 0; ring < sizeof(rings); ring++)
+    {
+        int steps = ring == 0 ? 1 : 12;
+        for (int k = 0; k < steps; k++)
+        {
+            float radians = float(k) * (6.283185 / float(steps));
+            float candidate[3], rayStart[3], rayEnd[3];
+            candidate[0] = anchor[0] + Cosine(radians) * rings[ring];
+            candidate[1] = anchor[1] + Sine(radians) * rings[ring];
+            candidate[2] = anchor[2];
+            rayStart[0] = candidate[0]; rayStart[1] = candidate[1]; rayStart[2] = anchor[2] + 300.0;
+            rayEnd[0] = candidate[0]; rayEnd[1] = candidate[1]; rayEnd[2] = anchor[2] - 520.0;
+            Handle floorTrace = TR_TraceRayFilterEx(rayStart, rayEnd, MASK_SOLID, RayType_EndPoint, TraceFilter_APCPath, -1);
+            bool groundFound = floorTrace != INVALID_HANDLE && TR_DidHit(floorTrace);
+            if (groundFound)
+            {
+                float hit[3]; TR_GetEndPosition(hit, floorTrace); candidate[2] = hit[2] + 10.0;
+            }
+            if (floorTrace != INVALID_HANDLE) delete floorTrace;
+            if (!groundFound) continue;
+            float mins[3] = {-58.0, -42.0, 4.0}, maxs[3] = {58.0, 42.0, 76.0};
+            Handle atPoint = TR_TraceHullFilterEx(candidate, candidate, mins, maxs, MASK_SOLID, TraceFilter_APCPath, -1);
+            bool clear = atPoint != INVALID_HANDLE && !TR_DidHit(atPoint) && !TR_StartSolid(atPoint);
+            if (atPoint != INVALID_HANDLE) delete atPoint;
+            if (!clear) continue;
+            int open = 0;
+            for (int direction = 0; direction < 8; direction++)
+            {
+                float angle = float(direction) * (6.283185 / 8.0), end[3];
+                end[0] = candidate[0] + Cosine(angle) * 160.0;
+                end[1] = candidate[1] + Sine(angle) * 160.0;
+                end[2] = candidate[2];
+                Handle probe = TR_TraceHullFilterEx(candidate, end, mins, maxs, MASK_SOLID, TraceFilter_APCPath, -1);
+                if (probe != INVALID_HANDLE && !TR_DidHit(probe) && !TR_StartSolid(probe)) open++;
+                if (probe != INVALID_HANDLE) delete probe;
+            }
+            float score = float(open) * 1000.0 - rings[ring];
+            if (score > bestScore)
+            {
+                bestScore = score;
+                for (int axis = 0; axis < 3; axis++) spawn[axis] = candidate[axis];
+                spawnAngles[0] = 0.0; spawnAngles[1] = anchorAngles[1]; spawnAngles[2] = 0.0;
+                found = true;
+            }
+        }
+    }
+    return found;
+}
+
 bool StartAPCConvoy(int owner, const float target[3], bool supportCall)
 {
     if (!IsValidClient(owner, true))
@@ -3570,29 +3626,10 @@ bool StartAPCConvoy(int owner, const float target[3], bool supportCall)
     }
 
     float spawn[3], angles[3];
-    if (!FindTeamSpawnRoomAnchor(GetClientTeam(owner), spawn, angles))
+    if (!FindOpenAPCSpawn(GetClientTeam(owner), spawn, angles))
     {
-        PrintToChat(owner, "\x04[MW2]\x01 No team spawn entity was found; cannot deploy an APC on this map.");
+        PrintToChat(owner, "\x04[MW2]\x01 No clear APC deployment area found near team spawn; call-in returned.");
         return false;
-    }
-    float groundStart[3], groundEnd[3];
-    for (int axis = 0; axis < 3; axis++)
-    {
-        groundStart[axis] = spawn[axis];
-        groundEnd[axis] = spawn[axis];
-    }
-    groundStart[2] += 160.0;
-    groundEnd[2] -= 420.0;
-    Handle spawnTrace = TR_TraceRayFilterEx(groundStart, groundEnd, MASK_SOLID, RayType_EndPoint, TraceFilter_APCPath, -1);
-    if (spawnTrace != INVALID_HANDLE)
-    {
-        if (TR_DidHit(spawnTrace))
-        {
-            float ground[3];
-            TR_GetEndPosition(ground, spawnTrace);
-            spawn[2] = ground[2] + 12.0;
-        }
-        delete spawnTrace;
     }
     int apc = CreateManagedModelAsset(g_sAPCModel, Asset_APC, GetClientUserId(owner), GetClientTeam(owner),
         spawn, angles, g_cvAPCHealth.FloatValue, g_cvAPCLifetime.FloatValue);
@@ -3602,7 +3639,11 @@ bool StartAPCConvoy(int owner, const float target[3], bool supportCall)
         return false;
     }
     if (HasEntProp(apc, Prop_Send, "m_flModelScale"))
-        SetEntPropFloat(apc, Prop_Send, "m_flModelScale", 0.70);
+        SetEntPropFloat(apc, Prop_Send, "m_flModelScale", 0.85);
+    float apcMins[3] = {-58.0, -42.0, 4.0};
+    float apcMaxs[3] = {58.0, 42.0, 76.0};
+    if (HasEntProp(apc, Prop_Data, "m_vecMins")) SetEntPropVector(apc, Prop_Data, "m_vecMins", apcMins);
+    if (HasEntProp(apc, Prop_Data, "m_vecMaxs")) SetEntPropVector(apc, Prop_Data, "m_vecMaxs", apcMaxs);
     for (int axis = 0; axis < 3; axis++)
     {
         g_vManagedAssetTarget[apc][axis] = target[axis];
@@ -3626,9 +3667,9 @@ public bool TraceFilter_APCPath(int entity, int contentsMask, any data)
 
 bool APCStepIsClear(int entity, const float start[3], const float finish[3])
 {
-    // Compact travel hull, independent of the larger APC StudioModel bullet-hit bounds.
-    float mins[3] = {-22.0, -17.0, 4.0};
-    float maxs[3] = {22.0, 17.0, 44.0};
+    // Full approximate APC chassis clearance envelope.
+    float mins[3] = {-58.0, -42.0, 4.0};
+    float maxs[3] = {58.0, 42.0, 76.0};
     Handle trace = TR_TraceHullFilterEx(start, finish, mins, maxs, MASK_SOLID, TraceFilter_APCPath, entity);
     if (trace == INVALID_HANDLE)
         return false;
@@ -3780,7 +3821,7 @@ void TickAPC(int entity, float now)
     if (distance > 100.0 && now < g_fManagedAssetExpires[entity] - 0.1)
     {
         NormalizeVector(delta, delta);
-        static const float turnOffsets[5] = {0.0, 0.610865, -0.610865, 1.22173, -1.22173};
+        static const float turnOffsets[13] = {0.0, 0.349066, -0.349066, 0.785398, -0.785398, 1.22173, -1.22173, 1.74533, -1.74533, 2.26893, -2.26893, 2.79253, -2.79253};
         bool moved = false;
         float step = g_cvAPCSpeed.FloatValue * APC_MOVE_INTERVAL;
         if (step > distance) step = distance;
@@ -3823,7 +3864,7 @@ void TickAPC(int entity, float now)
         {
             // Simulated short jump: try stepping over low cover/crates in the
             // same direction before declaring the route blocked.
-            static const float jumpHeights[3] = {28.0, 44.0, 60.0};
+            static const float jumpHeights[3] = {36.0, 60.0, 84.0};
             for (int jump = 0; jump < sizeof(jumpHeights) && !moved; jump++)
             {
                 for (int attempt = 0; attempt < sizeof(turnOffsets) && !moved; attempt++)
@@ -3875,17 +3916,49 @@ void TickAPC(int entity, float now)
         {
             if (g_fManagedAssetStuckSince[entity] <= 0.0)
                 g_fManagedAssetStuckSince[entity] = now;
-            else if (now - g_fManagedAssetStuckSince[entity] >= 18.0)
+            else if (now - g_fManagedAssetStuckSince[entity] >= 1.25)
             {
-                // SourceMod does not expose CSS:DM preset-spawn navigation or a full navmesh route query. Stop at
-                // the last reachable location and let the APC guard from there.
+                // Try a lateral escape before abandoning the convoy route.
+                bool recovered = false;
+                static const float escapeAngles[8] = {0.785398, -0.785398, 1.570796, -1.570796, 2.356194, -2.356194, 3.141593, 0.0};
+                for (int escape = 0; escape < sizeof(escapeAngles) && !recovered; escape++)
+                {
+                    float direction[3], candidate[3];
+                    direction[0] = delta[0] * Cosine(escapeAngles[escape]) - delta[1] * Sine(escapeAngles[escape]);
+                    direction[1] = delta[0] * Sine(escapeAngles[escape]) + delta[1] * Cosine(escapeAngles[escape]);
+                    direction[2] = 0.0;
+                    candidate[0] = origin[0] + direction[0] * 128.0;
+                    candidate[1] = origin[1] + direction[1] * 128.0;
+                    candidate[2] = origin[2];
+                    if (!APCStepIsClear(entity, origin, candidate)) continue;
+                    float floorStart[3], floorEnd[3], ground[3];
+                    floorStart[0] = candidate[0]; floorStart[1] = candidate[1]; floorStart[2] = candidate[2] + 180.0;
+                    floorEnd[0] = candidate[0]; floorEnd[1] = candidate[1]; floorEnd[2] = candidate[2] - 300.0;
+                    Handle recoveryTrace = TR_TraceRayFilterEx(floorStart, floorEnd, MASK_SOLID, RayType_EndPoint, TraceFilter_APCPath, entity);
+                    bool groundFound = recoveryTrace != INVALID_HANDLE && TR_DidHit(recoveryTrace);
+                    if (groundFound) TR_GetEndPosition(ground, recoveryTrace);
+                    if (recoveryTrace != INVALID_HANDLE) delete recoveryTrace;
+                    if (!groundFound) continue;
+                    candidate[2] = ground[2] + 8.0;
+                    if (!APCStepIsClear(entity, candidate, candidate)) continue;
+                    float recoveryAngles[3];
+                    GetVectorAngles(direction, recoveryAngles);
+                    TeleportEntity(entity, candidate, recoveryAngles, NULL_VECTOR);
+                    g_fManagedAssetStuckSince[entity] = 0.0;
+                    recovered = true;
+                }
+                if (recovered) return;
+                if (now - g_fManagedAssetStuckSince[entity] >= 9.0)
+                {
+                    // This SourcePawn controller cannot reproduce TF2 native NextBot/navmesh movement.
                 g_vManagedAssetTarget[entity][0] = origin[0];
-                g_vManagedAssetTarget[entity][1] = origin[1];
-                g_vManagedAssetTarget[entity][2] = origin[2];
-                g_vManagedAssetHomeTarget[entity][0] = origin[0];
-                g_vManagedAssetHomeTarget[entity][1] = origin[1];
-                g_vManagedAssetHomeTarget[entity][2] = origin[2];
-                PrintToChatAll("\x04[MW2]\x01 APC convoy route blocked; vehicle is guarding the nearest reachable position.");
+                    g_vManagedAssetTarget[entity][1] = origin[1];
+                    g_vManagedAssetTarget[entity][2] = origin[2];
+                    g_vManagedAssetHomeTarget[entity][0] = origin[0];
+                    g_vManagedAssetHomeTarget[entity][1] = origin[1];
+                    g_vManagedAssetHomeTarget[entity][2] = origin[2];
+                    PrintToChatAll("\x04[MW2]\x01 APC route remains blocked after recovery attempts; it will guard the last reachable position.");
+                }
             }
         }
     }
