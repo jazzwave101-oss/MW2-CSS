@@ -860,7 +860,7 @@ bool Market_RefillTeamAmmo(int client)
     int cash = Market_GetCash(client);
     if (cash < price)
     {
-        PrintToChat(client, "\\x04[MW2 Market]\\x01 Whole-team ammo resupply costs $%d; your balance is $%d.",
+        PrintToChat(client, "\x04[MW2 Market]\x01 Whole-team ammo resupply costs $%d; your balance is $%d.",
             price, cash);
         return false;
     }
@@ -882,7 +882,7 @@ bool Market_RefillTeamAmmo(int client)
 
     if (totalGiven <= 0)
     {
-        PrintToChat(client, "\\x04[MW2 Market]\\x01 Your living teammates have no purchased primary/sidearm reserve ammo to replenish.");
+        PrintToChat(client, "\x04[MW2 Market]\x01 Your living teammates have no purchased primary/sidearm reserve ammo to replenish.");
         return false;
     }
 
@@ -892,7 +892,7 @@ bool Market_RefillTeamAmmo(int client)
     {
         if (!IsValidClient(ally, true) || GetClientTeam(ally) != team)
             continue;
-        PrintToChat(ally, "\\x04[MW2 Market]\\x01 Team ammo resupply activated by %N: %d teammate(s), %d reserve rounds supplied. %N paid $%d.",
+        PrintToChat(ally, "\x04[MW2 Market]\x01 Team ammo resupply activated by %N: %d teammate(s), %d reserve rounds supplied. %N paid $%d.",
             client, recipients, totalGiven, client, price);
     }
     return true;
