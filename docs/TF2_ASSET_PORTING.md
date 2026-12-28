@@ -13,7 +13,7 @@ This repository targets Counter-Strike: Source (Source 1). We now have the actua
 
 Do not copy those C++ files wholesale into this CS:S SourcePawn plugin. The SDK uses TF2-specific classes, team rules, attributes, NextBot APIs, nav mesh, particles, game events and server entities. Recreate the required behavior against CS:S APIs first; consider native C++ only where SourcePawn cannot provide the required engine behavior. Check and follow the SDK's own license before reusing code.
 
-## Skeleton reference behavior
+## Skeleton source reference (deferred; not part of the current gameplay scope)
 
 The TF2 server code registers the entity as tf_zombie and uses the model models/bots/skeleton_sniper/skeleton_sniper.mdl.
 
@@ -25,18 +25,9 @@ The source defines three types:
 
 The normal Skeleton's AI keeps its current chase target for a minimum focus period, otherwise picks the nearest eligible player or enemy Skeleton. It uses NextBot pathfinding, rejects unreachable/spawn-room targets, and ignores certain invisible/disguised/ghost states. It swings within 150 units but only connects inside its actual attack range, with a randomized 0.8–1.2-second melee cooldown. A normal Skeleton killed by a combat character creates three Mini Skeletons.
 
-### CS:S implementation path
+### Current scope decision
 
-The practical first port is to use CS:S native bots for real player collision and navmesh pathing, then give them the Skeleton model and a custom melee-only combat controller:
-
-1. Spawn a managed bot on the opposing team and apply the skeleton model/skin.
-2. Remove primary/secondary firearms and equip a melee weapon or scripted claw attack.
-3. Apply the TF2 health, speed, swing range, damage and cooldown values above.
-4. Keep target focus briefly, then reacquire the nearest valid enemy.
-5. On normal Skeleton death, spawn three smaller Mini Skeleton bots with the mini values.
-6. Add king behavior as a separate boss variant only after normal and mini behavior are stable.
-
-This is not yet implemented. The Monster extension remains a separate native-NPC workstream; a CS:S bot-based Skeleton is the safer first playable adaptation because the bot already has real CS:S navigation.
+The Skeleton source was audited as a reference, but a playable Skeleton NPC is **not planned for this branch**. The project already has scripted APC, Helicopter and Gunship call-ins; those managed assets can keep their existing movement/attack behavior and receive alternate model reskins through their model convars. That route does not require Skeleton bots or a new NPC AI system.
 
 ## Level 3 sentry reference behavior
 
@@ -66,23 +57,22 @@ It still uses the existing CS:S floor-turret model by default. It now has an Eng
 
 The source code is already public; the missing part for the visual pass is the local game content. From the TF2 installation's tf directory, prepare a ZIP containing only:
 
-- models/bots/skeleton_sniper/
-- models/bots/skeleton_sniper_boss/ (optional boss variant)
-- models/buildables/
-- materials/models/bots/
-- materials/models/buildables/
+- `models/buildables/sentry3.mdl` and its matching `.vvd`, `.vtx` variants and any `.phy` / `.ani` files.
+- `models/buildables/sentry3_rockets.*` companions if present.
+- The full `materials/models/buildables/` directory, including referenced VMT and VTF files.
 
-Include all companion model files (.mdl, .vvd, .vtx variants and any .phy files present) and every material/texture referenced by those models. Do not upload the entire TF2 installation. Do not commit these Valve binaries to this repository; keep them local to the test server or share them in the conversation for compatibility inspection.
+The compiled model contains sequence/animation metadata; include external `.ani` companions if they exist. Do not upload the entire TF2 installation. Do not commit these Valve binaries to this repository; keep them local to the test server or share them in the conversation for compatibility inspection.
 
 Optional later assets:
 - The relevant TF2 sentry fire/rocket sound scripts and sound files.
-- The particle files referenced by sentry muzzle/rocket effects and Skeleton hit/death effects.
+- Particle files referenced by sentry muzzle/rocket effects.
+- Alternate APC / Helicopter / Gunship model-and-material sets, only if you want to reskin those existing scripted call-ins.
 
-Once the asset archive is available, we can inspect model names, companion files, material shader requirements, skin indices, attachments and pose parameters. Then we can make an optional local-only asset manifest and a CS:S-compatible fallback.
+Once the sentry archive is available, we can inspect its sequences, pose parameters, attachments, material shader requirements and skin indices. The current SourcePawn controller will need explicit pose/attachment wiring; using the model path alone does not activate TF2's original animation controller.
 
 ## Integration constraints
 
-- A TF2 model or material does not register tf_zombie or obj_sentrygun inside CS:S.
+- A TF2 model or material does not register tf_zombie or obj_sentrygun inside CS:S; Skeleton NPC behavior is deferred.
 - A TF2 model may reference shader features or attachment names that need adaptation on the CS:S branch.
 - Keep CS:S/HL2 fallbacks and leave optional TF2 model convars disabled until local testing confirms they render.
 - Keep the SourcePawn gameplay plugin independent of the unvalidated Monster native extension.

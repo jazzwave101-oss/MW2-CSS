@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.0-dev1"
+#define PLUGIN_VERSION "0.7.2-dev1"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -483,7 +483,7 @@ public void OnPluginStart()
     RegConsoleCmd("sm_doctrine", Cmd_Doctrine, "Choose Conventional or Support doctrine.");
     RegConsoleCmd("sm_ks", Cmd_Killstreak, "Open killstreak menu or activate a stocked reward: !ks <1-4>.");
     RegConsoleCmd("sm_loadout", Cmd_Loadout, "Show current doctrine, progression and reward stock.");
-    RegConsoleCmd("sm_perks", Cmd_Perks, "Review and activate Support doctrine perks.");
+    RegConsoleCmd("sm_perks", Cmd_Killstreak, "Alias for the doctrine-aware !ks menu.");
     RegConsoleCmd("sm_kshelp", Cmd_Help, "Open the MW2 doctrine guide.");
     RegConsoleCmd("sm_mw2help", Cmd_Help, "Alias for sm_kshelp.");
     RegConsoleCmd("sm_mw2_botdiag", Cmd_ReinforcementDiagnostics, "Show CS:S native bot reinforcement status.");
@@ -1164,31 +1164,52 @@ public Action Cmd_Killstreak(int client, int args)
 {
     if (!IsValidClient(client))
         return Plugin_Handled;
-    if (g_iDoctrine[client] != Doctrine_Conventional || GetClientRole(client) == Role_None)
+
+    int role = GetClientRole(client);
+    int doctrine = g_iDoctrine[client];
+    if (role == Role_None)
     {
-        PrintToChat(client, "\x04[MW2]\x01 Killstreaks require a selected Conventional doctrine.");
+        PrintToChat(client, "\x04[MW2]\x01 Choose a standard CS:S skin first, then use !class.");
+        ShowClassMenu(client);
         return Plugin_Handled;
     }
+    if (doctrine == Doctrine_None)
+    {
+        PrintToChat(client, "\x04[MW2]\x01 Choose Conventional or Support before opening your reward menu.");
+        ShowDoctrineMenu(client);
+        return Plugin_Handled;
+    }
+
     if (args < 1)
     {
-        ShowKillstreakMenu(client);
+        if (doctrine == Doctrine_Conventional)
+            ShowKillstreakMenu(client);
+        else
+            ShowPerksMenu(client);
         return Plugin_Handled;
     }
 
     char arg[24];
     GetCmdArg(1, arg, sizeof(arg));
-    int slot = StringToInt(arg) - 1;
-    if (slot < 0 || slot >= REWARD_SLOTS)
+    int selection = StringToInt(arg);
+    if (selection < 1 || selection > REWARD_SLOTS)
     {
-        PrintToChat(client, "\x04[MW2]\x01 Use !ks followed by a reward number from 1 to 4.");
+        PrintToChat(client, "\x04[MW2]\x01 Use !ks with a number from 1 to 4, or open the menu with !ks.");
         return Plugin_Handled;
     }
 
-    char targetArg[24];
-    targetArg[0] = '\0';
-    if (args >= 2)
-        GetCmdArg(2, targetArg, sizeof(targetArg));
-    UseKillstreak(client, slot, targetArg);
+    if (doctrine == Doctrine_Conventional)
+    {
+        char targetArg[24];
+        targetArg[0] = '\0';
+        if (args >= 2)
+            GetCmdArg(2, targetArg, sizeof(targetArg));
+        UseKillstreak(client, selection - 1, targetArg);
+    }
+    else
+    {
+        UseSupportTier(client, selection);
+    }
     return Plugin_Handled;
 }
 
@@ -1197,19 +1218,6 @@ public Action Cmd_Loadout(int client, int args)
     if (!IsValidClient(client))
         return Plugin_Handled;
     ShowLoadout(client);
-    return Plugin_Handled;
-}
-
-public Action Cmd_Perks(int client, int args)
-{
-    if (!IsValidClient(client))
-        return Plugin_Handled;
-    if (g_iDoctrine[client] != Doctrine_Support || GetClientRole(client) == Role_None)
-    {
-        PrintToChat(client, "\x04[MW2]\x01 Choose a Support doctrine to use !perks.");
-        return Plugin_Handled;
-    }
-    ShowPerksMenu(client);
     return Plugin_Handled;
 }
 
@@ -1421,28 +1429,53 @@ void ShowPerksMenu(int client)
     menu.Display(client, MENU_TIME_FOREVER);
 }
 
+void UseSupportTier(int client, int tier)
+{
+    if (!IsValidClient(client))
+        return;
+
+    int role = GetClientRole(client);
+    if (role == Role_None || g_iDoctrine[client] != Doctrine_Support)
+        return;
+    if (tier < 1 || tier > 4)
+        return;
+
+    int credits = g_iWarCredits[client][role];
+    int unlocked = GetSupportTierForCredits(credits);
+    if (tier > unlocked)
+    {
+        PrintToChat(client, "\x04[MW2]\x01 Tier %d is locked. You have %d War Credits; this tier needs %d.",
+            tier, credits, GetSupportCreditThreshold(tier));
+        return;
+    }
+
+    char perk[64], desc[160];
+    GetSupportTierName(role, tier, perk, sizeof(perk));
+    GetSupportTierDescription(role, tier, desc, sizeof(desc));
+    PrintToChat(client, "\x04[MW2]\x01 %s: %s", perk, desc);
+    if (tier == 4 || (role == Role_Engineer && tier == 3))
+    {
+        if (!IsPlayerAlive(client))
+        {
+            PrintToChat(client, "\x04[MW2]\x01 You must be alive to activate this Support ability.");
+            return;
+        }
+        if (tier == 4)
+            ActivateSupportUltimate(client, role);
+        else
+            ActivateEngineerSelfSupply(client);
+    }
+    else
+        PrintToChat(client, "\x04[MW2]\x01 This tier is passive and is applied automatically.");
+}
+
 public int MenuHandler_Perks(Menu menu, MenuAction action, int client, int item)
 {
     if (action == MenuAction_Select && IsValidClient(client))
     {
         char info[8];
         menu.GetItem(item, info, sizeof(info));
-        int tier = StringToInt(info);
-        int role = GetClientRole(client);
-        if (role != Role_None && g_iDoctrine[client] == Doctrine_Support
-            && tier <= GetSupportTierForCredits(g_iWarCredits[client][role]))
-        {
-            char perk[64], desc[160];
-            GetSupportTierName(role, tier, perk, sizeof(perk));
-            GetSupportTierDescription(role, tier, desc, sizeof(desc));
-            PrintToChat(client, "\x04[MW2]\x01 %s: %s", perk, desc);
-            if (tier == 4)
-                ActivateSupportUltimate(client, role);
-            else if (role == Role_Engineer && tier == 3)
-                ActivateEngineerSelfSupply(client);
-            else
-                PrintToChat(client, "\x04[MW2]\x01 This tier is passive and is applied automatically.");
-        }
+        UseSupportTier(client, StringToInt(info));
     }
     else if (action == MenuAction_End)
         delete menu;
@@ -1464,7 +1497,7 @@ void ShowHelpPage(int client, int page)
     Menu menu = new Menu(MenuHandler_Help);
     char title[160];
     if (page == 0)
-        Format(title, sizeof(title), "CS:S MW2 DOCTRINES\nCommands | Page 1/%d", pageCount);
+        Format(title, sizeof(title), "QUICK START & BINDS\nCommands | Page 1/%d", pageCount);
     else
     {
         int role = (page - 1) / 2 + 1;
@@ -1478,21 +1511,24 @@ void ShowHelpPage(int client, int page)
 
     if (page == 0)
     {
-        menu.AddItem("INFO", "!class - detect your role from your current CS:S player skin", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "!doctrine - choose Conventional or Support", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "!ks - open Conventional reward stock; !ks 1-4 activates a reward", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "!loadout - view role, doctrine, streak and unlock progress", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "!buy - purchase primaries, pistols and grenades from the demand-priced market", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "!ammo - purchase reserve ammunition for your primary and sidearm ($350)", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "!sentryrearm - Engineer: replenish a nearby allied Level 3 sentry's shells and rockets", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "!perks - view/activate unlocked Support perks", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "Market demand is server-wide: popular weapons get more expensive and cool down over time", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "Targeted streaks: choose A/B on detected de_ bombsites; hostage/other maps use your crosshair", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "CS:S bot squads: !mw2_botdiag | HL2 NPC availability: !mw2_npcdiag", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "Scout War Machine: activate reward 3, then aim and use !warfire (bind sm_warfire)", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "Native HL2 NPC call-ins remain experimental until the Windows x64 Monster port is runtime-validated", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "Dying halves your current kill progress; earned reward stock and War Credits remain", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "Managed reinforcements last 180 seconds and survive round transitions; map changes still clean them up", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "CLIENT CONSOLE BINDS | examples - choose your own keys", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind MOUSE4 sm_ks       | killstreaks OR Support perks", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind MOUSE5 sm_loadout  | role, doctrine, progress and stock", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind F6 sm_buy          | weapon market", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind F7 sm_ammo         | $350 ammunition resupply", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind F8 sm_warfire      | Scout War Machine after activation", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind F9 sm_sentryrearm  | Engineer sentry ammunition", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind F10 sm_kshelp      | this help guide", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "Run bind lines in your CS:S CLIENT console; the server cannot set keys for you.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "!ks opens the menu for your doctrine: Conventional rewards or Support perks.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "!ks 1-4 selects a Conventional reward or a Support tier; !perks is an alias.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "!class detects your role from your current CS:S skin; !doctrine changes doctrine.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "!loadout shows your current role, doctrine, progress and reward stock.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "Targeted streaks: choose A/B on detected de_ bombsites; other maps use your crosshair.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "Dying halves current kill progress; earned reward stock and War Credits remain.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "Market demand is local to this server; weapon prices react to previous-round purchases.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "Managed reinforcements last 180 seconds and survive round transitions; map changes clean them up.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "Diagnostics: !mw2_botdiag | optional NPC extension: !mw2_npcdiag", ITEMDRAW_DISABLED);
     }
     else
     {
@@ -2246,6 +2282,11 @@ public Action Timer_ApplyLoadout(Handle timer, any userId)
             ShowClassMenu(client);
         return Plugin_Stop;
     }
+
+    // Remove CS:S/default loadout weapons as soon as a role is detected,
+    // even while the player is waiting to choose a doctrine.
+    StripUnpurchasedStartWeapons(client);
+
     if (g_iDoctrine[client] == Doctrine_None)
     {
         if (IsFakeClient(client))
@@ -2278,6 +2319,19 @@ void RemoveWeaponSlot(int client, int slot)
     }
 }
 
+void StripUnpurchasedStartWeapons(int client)
+{
+    if (!IsValidClient(client, true))
+        return;
+
+    Market_ClearOwnedWeapons(client);
+    // Slot 0 primary, slot 1 sidearm and slot 3 grenades are never free.
+    // The standard knife and objective C4 remain available as utility.
+    RemoveWeaponSlot(client, 0);
+    RemoveWeaponSlot(client, 1);
+    RemoveWeaponSlot(client, 3);
+}
+
 void GiveAndEquip(int client, const char[] classname)
 {
     int weapon = GivePlayerItem(client, classname);
@@ -2292,12 +2346,9 @@ void ApplyRoleLoadout(int client)
     if (role == Role_None || doctrine == Doctrine_None)
         return;
 
-    // Primaries, sidearms and grenades are bought through the demand market.
-    // The default knife and objective equipment remain available.
-    Market_ClearOwnedWeapons(client);
-    RemoveWeaponSlot(client, 0);
-    RemoveWeaponSlot(client, 1);
-    RemoveWeaponSlot(client, 3);
+    // All firearms and grenades are bought through the demand market.
+    // The standard knife and objective C4 remain utility exceptions.
+    StripUnpurchasedStartWeapons(client);
 
     if (GetPlayerWeaponSlot(client, 2) <= MaxClients)
         GiveAndEquip(client, "weapon_knife");
@@ -2991,6 +3042,8 @@ bool AssignRoleFromPlayerSkin(int client, bool announce)
         g_fDamageBoostUntil[client] = 0.0;
         g_fSpeedBuffUntil[client] = 0.0;
         SetClientMoveMultiplier(client, 1.0);
+        // A live class/skin change immediately removes the old class' free guns.
+        StripUnpurchasedStartWeapons(client);
     }
     if (announce)
     {
