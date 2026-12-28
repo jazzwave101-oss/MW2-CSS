@@ -4827,7 +4827,11 @@ bool StartStationaryAPCSentry(int owner, const float target[3], bool level3)
     // rapid 16-damage minigun fire and a 100-damage rocket every 3 seconds.
     float health = level3 ? 216.0 : 150.0;
     float lifetime = level3 ? 105.0 : 65.0;
-    const char[] modelPath = level3 ? g_sSentryModel : g_sTurretModel;
+    char modelPath[PLATFORM_MAX_PATH];
+    if (level3)
+        strcopy(modelPath, sizeof(modelPath), g_sSentryModel);
+    else
+        strcopy(modelPath, sizeof(modelPath), g_sTurretModel);
     int modelIndex = level3 ? g_iSentryModelIndex : g_iTurretModelIndex;
     if (modelIndex <= 0)
     {
