@@ -1,49 +1,59 @@
 # CS:S MW2 Killstreaks & Doctrines
 
-A Counter-Strike: Source (Source 1) gameplay project bringing MW2-style killstreaks, role doctrines, purchased weapons, dynamic prices, reinforcement squads and battlefield support into a CS:S listen or dedicated server.
+A Counter-Strike: Source (Source 1) gameplay project bringing MW2-style killstreaks, role doctrines, a demand-priced buy HUD, reinforcement squads and TF2-inspired battlefield assets into a CS:S listen or dedicated server.
 
 ## Current development state
 
-The active gameplay work is on branch `feature/v0.7.0-gameplay`. It contains the imported v0.6.0 SourcePawn baseline and the first v0.7.0 gameplay pass.
+The latest gameplay work is on branch feature/v0.7.1-hud-market-live-reinforcements. It builds on the v0.6.0 SourcePawn baseline and the v0.7.0 development pass.
 
-**Latest build:** SourcePawn compiled successfully with SourceMod **1.13.0-git7481**, matching the reported server build. The latest recorded compile has 0 errors and 216 warnings. This proves the script compiles; it does not replace live-game testing. See [GitHub Actions](https://github.com/jazzwave101-oss/MW2-CSS/actions).
+**Latest build:** SourcePawn compiled successfully with SourceMod 1.13.0-git7481, matching the reported server compiler/runtime. The Level 3 sentry, HUD price integration and live-round reinforcement changes compile with 0 errors and 218 warnings. This is not yet live-gameplay-verified. See GitHub Actions for the compiler log and artifact.
 
-## v0.7.0 gameplay changes (compile-verified)
+## v0.7.1 changes (compile-verified)
 
-- **Demand-based weapon market:** use `!buy` / `!market`; popular weapons become more expensive server-wide, then cool down over time.
-- **No free class guns:** primary weapons, pistols and grenades must be purchased. Knife, objective C4, armour and CT defuser remain free.
-- **Market pickup enforcement:** unpurchased weapon entities cannot be picked up as a workaround for the shop.
-- **Bot progression:** managed reinforcement bots earn kill progression and autonomously use Conventional killstreaks.
-- **Bot doctrines:** managed bots choose Conventional or Support doctrine and Support bots use role-specific abilities.
-- **Persistent reinforcements:** managed CS:S bots default to 180 seconds and persist across round transitions. HL2 NPC lifetime is also configured to 180 seconds.
-- **Death penalty:** dying halves accumulated kill progress rather than resetting it outright.
+- **Native CS:S buy HUD pricing:** normal CS:S buying is enabled; CS_OnGetWeaponPrice overrides the game's weapon price lookup and CS_OnBuyCommand tracks purchases.
+- **Local Dynamic Weapon Pricing:** separate pistol and non-pistol markets learn from prior-round spend. Popular weapons rise, lower-demand alternatives fall; prices are persisted between maps.
+- **Random match openings:** every map receives a small price variation, with floor/ceiling limits and smoothed demand response.
+- **Live-round reinforcements:** newly-called bots are explicitly respawned during an active round when needed; duplicate-safe loadout queuing prevents double purchases.
+- **TF2 Level 3 sentry combat:** 216 health, visible-enemy targeting, idle scanning, smooth tracking, 16-damage minigun fire and guided rocket volleys.
+- The TF2 visual model remains optional local content. The default CS:S/HL2 turret visual is retained as a fallback.
 
-See [v0.7.0 gameplay notes](docs/V0.7.0_GAMEPLAY.md) and [the development changelog](CHANGELOG_v0.7.0-dev.md) for exact behavior and convars.
+See docs/V0.7.1_GAMEPLAY.md, docs/USER_TESTING_AND_ASSETS.md and CHANGELOG_v0.7.1-dev.md.
+
+## Important distinction: local market versus worldwide demand
+
+Valve's old CS:S global purchase feed is retired and cannot be queried by this plugin. v0.7.1 implements a server-local version of the same basic market behavior, persisted in addons/sourcemod/data/cssmw2_market.kv. A true multi-server community market would require a separate aggregation service and several participating servers. The local market works without any external service.
+
+## TF2 source and assets
+
+Valve's public Source SDK 2013 repository now provides the original TF2 Skeleton and sentry source code. The project uses that code as a behavior reference, not as a binary entity import. See docs/TF2_ASSET_PORTING.md for source links and the exact local TF2 asset folders needed for visuals.
+
+No Valve-owned model, material, sound, particle or map binaries are committed here.
 
 ## Project tracks
 
-- **Gameplay plugin:** SourcePawn owns menus, role/doctrine progression, market purchases, bot decision logic, reinforcement scheduling and scripted vehicles/air attacks.
-- **Native Monster extension:** separate optional C++ workstream based on `npcs-in-css`. The current Windows x64 probe is only an extension-loader/ABI test, not a completed NPC port.
-- **TF2 assets and behavior:** the v0.7 branch now has an initial Skeleton-inspired target-acquisition/steering adapter for the APC and bombers. It is a SourcePawn recreation, not TF2's native entity or AI code. TF2 models/materials are still not bundled. See [TF2 asset porting notes](docs/TF2_ASSET_PORTING.md).
+- **Gameplay plugin:** SourcePawn owns roles/doctrines, reward progression, weapon pricing, bot intelligence, reinforcements, scripted vehicles and the Level 3 sentry controller.
+- **Native Monster extension:** separate optional C++ workstream. The current Windows x64 probe is only a loader/ABI test, not a completed NPC port.
+- **TF2 Skeleton recreation:** planned next; use CS:S native bots for real collision and navmesh behavior, with the TF2 model and melee/mini-skeleton rules.
+- **TF2 assets:** optional local-only model/material integration with CS:S-compatible fallbacks.
 
 ## Key documentation
 
-- [Roadmap](ROADMAP.md)
-- [Architecture and boundaries](docs/ARCHITECTURE.md)
-- [Feature specifications](docs/FEATURE_SPECS.md)
-- [v0.7.0 gameplay details](docs/V0.7.0_GAMEPLAY.md)
-- [TF2 asset and Skeleton behavior porting plan](docs/TF2_ASSET_PORTING.md)
-- [Monster extension probe](extensions/monster-probe/README.md)
+- ROADMAP.md
+- docs/ARCHITECTURE.md
+- docs/FEATURE_SPECS.md
+- docs/V0.7.1_GAMEPLAY.md
+- docs/TF2_ASSET_PORTING.md
+- docs/USER_TESTING_AND_ASSETS.md
+- docs/PLAYTEST_v0.6.0.md
 
-## Compatibility and safety boundaries
+## Compatibility boundaries
 
-- This is a **Counter-Strike: Source / Source 1** project. CS2 / Source 2 binaries and server plugins are not directly compatible.
-- The gameplay plugin can run without the optional Monster extension.
-- A model prop is not automatically a native NPC with AI, navigation, schedules or relationships.
-- A TF2 model or asset does not import its TF2 server-side entity class into CS:S.
-- Do not commit Valve game assets or untested DLLs to this repository.
-- Mark features as planned, compile-verified, runtime-tested or live-tested accurately.
+- This is a Counter-Strike: Source / Source 1 project. CS2 / Source 2 binaries are not directly compatible.
+- A TF2 model does not import TF2's server-side entity class into CS:S.
+- A SourcePawn prop/model is not automatically an NPC with native schedules or NextBot navigation.
+- Do not commit Valve game assets or untested DLLs.
+- A successful compile is not proof of correct gameplay. Mark features as compile-verified or live-tested accurately.
 
 ## Builds
 
-The SourcePawn workflow downloads the compiler package for SourceMod 1.13.0-git7481, compiles `scripting/css_mw2_doctrines.sp` and uploads `css_mw2_doctrines.smx` as a workflow artifact. The separate Monster workflow builds `monster.ext.dll` for Windows AMD64. Download the appropriate artifact from the successful Actions run; workflow artifacts expire according to their configured retention.
+The SourcePawn workflow downloads the matching SourceMod 1.13.0-git7481 compiler, compiles scripting/css_mw2_doctrines.sp and uploads css_mw2_doctrines.smx. The separate Monster workflow builds the Windows x64 extension probe. Workflow artifacts are retained for 30 days.
