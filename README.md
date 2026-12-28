@@ -4,12 +4,12 @@ A Counter-Strike: Source (Source 1) gameplay project bringing MW2-style killstre
 
 ## Current development state
 
-The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`; the current working source is v0.7.6-dev7. GitHub Actions run #80 compiled the plugin with SourceMod 1.13.0.7481: **0 errors, 252 warnings**. The branch remains in draft PR #6 and is awaiting Windows x64 live testing; compile success does not verify APC landing, bot loadout use, shield operation or new air-support behaviour.
+The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`; the current working source is v0.7.6-dev7. GitHub Actions run #86 compiled v0.7.6-dev7 with SourceMod 1.13.0.7481: **0 errors, 252 warnings**. The changes are in draft PR #6; APC landing, bot loadout use, shield operation and new air-support behaviour still require Windows x64 live testing.
 
 ## v0.7.4 native gameplay stability pass
 
 - **Native player weapons:** role selection changes abilities/doctrine only. The plugin no longer strips primary weapons, sidearms or grenades, intercepts weapon pickups, or blocks full-slot weapon replacement.
-- **Reinforcement equipment:** managed MW2 reinforcement bots now receive explicit role-specific weapon kits (M4A1, MP5, M3, AWP, M249, sidearms and grenades) and $16,000. The GIGN shield kit uses `weapon_elite` by default and depends on the external Bulletproof Shield plugin; configure `sm_cssmw2_gign_shield_weapon` to match its shield weapon classname if changed.
+- **Reinforcement equipment:** managed MW2 reinforcement bots now receive explicit role-specific weapon kits (M4A1, MP5, M3, AWP, M249, sidearms and grenades) and $16,000. The GIGN shield kit has a configurable classname via `sm_cssmw2_gign_shield_weapon`; `weapon_elite` is only a provisional assumption until the GameBanana archive is inspected. The external shield mod is not bundled.
 - **Economy removal:** the plugin no longer assigns starting cash, awards kill cash, changes weapon prices, tracks purchases, persists market prices or maintains weapon-ownership claims. CS:S's own buying, cash and buy-zone rules remain in control. Native `mp_startmoney` determines starting money.
 - **Engineer team ammunition:** Engineer-only whole-team reserve ammo is free and has a per-Engineer cooldown (60 seconds by default). `!ks ammo` and `!ammo` remain the entry points.
 - **Free Engineer structures:** friendly sentry servicing and dispenser deployment no longer cost money; their existing service/deployment cooldowns remain.
@@ -31,7 +31,7 @@ The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`; 
 ## Preserved gameplay systems
 
 - `!ks` opens Conventional killstreaks or Support perks; `!perks` remains an alias.
-- Conventional kill progress, earned reward stock and unused War Machine shells now persist across deaths; Support War Credits also remain. Team role mapping and doctrine abilities remain.
+- Conventional kill progress, earned reward stock and unused War Machine shells now persist across deaths; Support War Credits also remain. Phoenix Tactical C4 Distribution gives connected living Terrorists a bomb immediately and connected dead Terrorists one on their next spawn in the same round. Team role mapping and doctrine abilities remain.
 - Scout War Machine uses M1 to fire five explosive shells on a 0.65-second cooldown.
 - The TF2-inspired Level 3 sentry controller, hit-based servicing, Engineer dispenser, APC, Helicopter and Gunship systems remain.
 - Managed reinforcements keep their role visuals, 300 HP, doctrine selection and expiry behavior, with explicit loadouts. Alien Invasion creates four T-aligned CS:S bots (two SMG, two shotgun) dropped over the chosen area; they are not native HL2 Combine NPCs.
