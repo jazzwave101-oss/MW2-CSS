@@ -137,7 +137,7 @@ ConVar g_cvMarketBotDemandWeight;
 int g_iMarketCurrentPrice[MARKET_WEAPON_COUNT];
 int g_iMarketDemand[MARKET_WEAPON_COUNT];
 int g_iMarketRoundSpend[MARKET_WEAPON_COUNT];
-int g_iMarketMatchSpend[MARKET_WEAPON_COUNT];
+
 
 bool g_bMarketInitialized[MAXPLAYERS + 1];
 bool g_bMarketInternalGive[MAXPLAYERS + 1];
@@ -206,7 +206,6 @@ void Market_OnMapStart()
     {
         g_iMarketDemand[weaponId] = 0;
         g_iMarketRoundSpend[weaponId] = 0;
-        g_iMarketMatchSpend[weaponId] = 0;
     }
 
     g_fMarketNextDemandDecay = GetGameTime() + g_cvMarketDemandDecay.FloatValue;
@@ -401,7 +400,6 @@ void Market_RecordPurchase(int client, int weaponId, int price)
         return;
 
     g_iMarketRoundSpend[weaponId] += weightedSpend;
-    g_iMarketMatchSpend[weaponId] += weightedSpend;
     g_iMarketDemand[weaponId]++;
 }
 
@@ -834,7 +832,7 @@ bool Market_RefillAmmo(int client)
     int cash = Market_GetCash(client);
     if (cash < price)
     {
-        PrintToChat(client, "\x04[MW2 Market]\\x01 Ammo resupply costs $%d; your balance is $%d.", price, cash);
+        PrintToChat(client, "\x04[MW2 Market]\x01 Ammo resupply costs $%d; your balance is $%d.", price, cash);
         return false;
     }
 
