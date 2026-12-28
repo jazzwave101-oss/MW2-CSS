@@ -52,3 +52,36 @@
 ## Validation status
 
 v0.7.4-dev1 is **compile-verified** by GitHub Actions run #52324031315 using SourceMod 1.13.0-git7481: 0 errors, 208 warnings. It is not live-game-tested yet. Remaining validation: native player weapon behavior; dropped pickup with full inventory; native bot weapon variety; unchanged money behavior; player/bot kill progression; bot reward use; radar visibility/expiry; free Engineer supply/services; Support Sniper rifle damage.
+
+ 
+## v0.7.5 sentry and field turret model layout
+
+- TF2 Level 3 sentry uses `sm_cssmw2_model_sentry`, default `models/buildables/sentry3.mdl`.
+- The basic field turret uses the separate `sm_cssmw2_model_turret`, default `models/combine_turrets/floor_turret.mdl`.
+- Run `!mw2_assetdiag` in-game to show each configured model's file presence and precache index.
+- Model files and companions must be placed beneath the CS:S mod folder, normally `cstrike/models/`; materials go beneath `cstrike/materials/`.
+- The supplied TF2 buildables archives contained sentry/dispenser model companions and VMTs but did not contain the referenced VTF textures. The models may render with missing textures until the matching VTFs are installed.
+
+## v0.7.5 Hunter-Killer and Demolition Strike
+
+- Hunter-Killer now creates an orange `Asset_Rocket` managed payload, targeted at the player's crosshair enemy or ground point. Damage is applied by the shared payload impact path; the model is not supposed to apply instant damage on launch.
+- If the configured missile model is unavailable, the code draws an orange tracer and schedules a delayed impact. A stock CS:S grenade model is attempted as a visual fallback.
+- Demolition Strike ground-snaps its selected point and uses a narrower Mixed Assault payload footprint. The exact area and impact behavior require live tests.
+
+## v0.7.5 APC movement boundaries
+
+- APC deployment samples candidate positions in rings around the summoning team's spawn, checks floor and full-chassis clearance, then chooses the candidate with the most clear escape directions.
+- Movement traces use an approximate chassis hull, test more steering angles and jump heights, and try lateral recovery when stuck.
+- APCs remain `prop_dynamic_override`-based SourcePawn-controlled assets. This does not port TF2's native Skeleton NPC / NextBot locomotion or navmesh path-following.
+
+## v0.7.5 team balance, agent selection and ambience
+
+- With `sm_cssmw2_disable_engine_autobalance 1`, `mp_autoteambalance` and `mp_limitteams` are set to zero after config execution. Their previous values are restored on plugin unload.
+- An alive player can select a different `joinclass` agent during `mp_buytime`; the selected model is queued and applied on the next spawn. Live class selection does not kill or respawn the player.
+- `kill` and `explode` console commands are blocked for alive players during buy time.
+- A one-time agent-change hint replaces the recurring doctrine popup. Role changes still prompt the player to choose a doctrine when needed.
+- Helicopter call-ins use the CS:S overhead helicopter sounds; Gunship/plane call-ins use the CS:S overhead plane sounds.
+
+## v0.7.5 HL2 NPC boundary
+
+- `sm_cssmw2_hl2npc_enabled` remains `0` by default and in the supplied config. The Windows x64 listen-server branch does not have the required native NPC extension, so enabling the cvar alone will not create functional HL2 NPC reinforcements.

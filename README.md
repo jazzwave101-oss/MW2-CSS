@@ -4,7 +4,7 @@ A Counter-Strike: Source (Source 1) gameplay project bringing MW2-style killstre
 
 ## Current development state
 
-The active development branch is `feature/v0.7.4-native-weapons-vsat-no-economy`. It is a stability pass built on v0.7.3-dev3. SourcePawn CI run #52324031315 compiled it with SourceMod 1.13.0-git7481: **0 errors, 208 warnings**. It remains experimental until tested in the Windows x64 CS:S listen server.
+The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`, built on the compile-verified v0.7.4 base. SourcePawn CI run #52330039132 compiled v0.7.5 with SourceMod 1.13.0-git7481: **0 errors, 213 warnings**. It remains experimental until tested in the Windows x64 CS:S listen server.
 
 ## v0.7.4 native gameplay stability pass
 
@@ -16,6 +16,17 @@ The active development branch is `feature/v0.7.4-native-weapons-vsat-no-economy`
 - **Orbital VSAT:** recon sweeps and sniper/scout spot effects write to CS:S's `CCSPlayerResource.m_bPlayerSpotted` table through `cs_player_manager`. Enemy positions are revealed on the native radar for 10 seconds instead of being printed as names and distances in chat. Runtime radar visibility still needs validation.
 - **Rifle damage:** the Support Sniper damage bonus now applies to assault rifles and automatic sniper rifles; the AWP and Scout are excluded.
 - **Progression and bot AI:** kill progress, Support War Credits and automated bot reward use remain. Ordinary bots are still excluded from the fourth reinforcement reward to avoid recursive squad creation.
+
+## v0.7.5 vehicle, asset and agent pass
+
+- **Sentry model paths:** TF2 Level 3 sentry uses `sm_cssmw2_model_sentry`; the basic field turret now has its own `sm_cssmw2_model_turret` path. `!mw2_assetdiag` reports each local model path and its precache index.
+- **Hunter-Killer:** now launches an orange managed missile payload and applies damage at impact. A delayed visual-beam fallback keeps the strike functional if its missile model is missing.
+- **Demolition Strike:** target coordinates are snapped to ground, and Mixed Assault rocket/grenade spread is reduced to keep its 18 payloads closer to the selected target.
+- **APC insertion:** scans nearby spawn areas and scores full-size clearance, uses a wider chassis movement hull, wider steering/jump probes and lateral unsticking attempts. This is still scripted SourcePawn movement, not TF2 native NextBot navigation.
+- **Team balance:** `sm_cssmw2_disable_engine_autobalance 1` disables `mp_autoteambalance` and `mp_limitteams` while the plugin is active, then restores their previous values when it unloads.
+- **Agent selection:** living players can choose a different CS:S agent during buy time; the skin is queued for their next spawn/round. `kill` and `explode` are blocked during buy time, and the recurring doctrine popup is replaced by an agent-change hint.
+- **Strike ambience:** helicopter call-ins use CS:S `ambient/overhead/hel1.wav` / `hel2.wav`; Gunship/plane call-ins use `plane1.wav`, `plane2.wav` or `plane3.wav`.
+- **HL2 NPCs:** the real HL2 NPC reinforcement cvar remains disabled (`sm_cssmw2_hl2npc_enabled 0`). The current Windows x64 listen-server build does not include the required Windows-native NPC extension.
 
 ## Preserved gameplay systems
 
@@ -47,6 +58,7 @@ No Valve-owned model, material, sound, particle or map binaries are committed he
 - `docs/TF2_ASSET_PORTING.md`
 - `docs/USER_TESTING_AND_ASSETS.md`
 - `CHANGELOG_v0.7.4-dev.md`
+- `CHANGELOG_v0.7.5-dev.md`
 
 ## Compatibility boundaries
 

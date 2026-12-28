@@ -71,6 +71,23 @@ Status labels: **Planned** = agreed direction, not implemented; **In progress** 
 - [ ] Validate TF2 skins, attachments, pose parameters, materials and animation behavior in CS:S.
 - [x] Keep scripted APC, Helicopter and Gunship call-ins as the current vehicle-support path.
 
+### v0.7.5 vehicles, assets and agent handling
+
+- [x] Separate the TF2 Level 3 sentry model path from the basic field turret model path.
+- [x] Add `!mw2_assetdiag` to report local model-file presence and precache indices.
+- [x] Disable native `mp_autoteambalance` / `mp_limitteams` while this plugin is active; restore the previous values on unload.
+- [x] Turn Hunter-Killer into a visible managed projectile with impact-time damage and a scripted fallback when the missile model is unavailable.
+- [x] Snap airstrike targets to ground and tighten the T Guerilla / Demoman Mixed Assault payload footprint.
+- [x] Add CS:S stock helicopter and aircraft overhead ambience for their respective call-ins.
+- [x] Search around team spawn for a roomier APC insertion point; increase the vehicle clearance hull, steer/jump sampling and lateral recovery attempts.
+- [x] Queue alive player agent changes made through `joinclass` during buy time, applying the model on next spawn rather than forcing suicide.
+- [x] Replace the recurring doctrine-selection popup with a one-time agent-change hint.
+- [ ] Live-test TF2 sentry and basic turret spawn with local models/materials installed.
+- [ ] Live-test Hunter-Killer collision/impact, Demolition Strike target accuracy and ambience.
+- [ ] Live-test APC spawn scoring, collision size, movement, jumping and stuck recovery on Dust2/Italy and maps with tight corridors.
+- [ ] Live-test joinclass index mapping, buy-time expiry, next-round model assignment and suicide blocking.
+- [ ] Implement the separate Windows x64 native NextBot/navmesh path if true TF2 Skeleton-style APC locomotion is still required.
+
 ### TF2 Skeleton recreation — deferred
 
 - [x] Locate and inspect original TF2 Skeleton source.
