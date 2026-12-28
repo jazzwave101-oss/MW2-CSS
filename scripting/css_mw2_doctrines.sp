@@ -1043,7 +1043,7 @@ void GetSupportTierName(int role, int tier, char[] buffer, int maxlen)
             case 1: strcopy(buffer, maxlen, "Marksman Training");
             case 2: strcopy(buffer, maxlen, "High Caliber");
             case 3: strcopy(buffer, maxlen, "Recon Tagging");
-            case 4: strcopy(buffer, maxlen, "Area Recon Pulse");
+            case 4: strcopy(buffer, maxlen, "Helicopter Support");
         }
     }
     else if (role == Role_Medic)
@@ -1092,7 +1092,7 @@ void GetSupportTierName(int role, int tier, char[] buffer, int maxlen)
         {
             case 1: strcopy(buffer, maxlen, "SMG Specialist");
             case 2: strcopy(buffer, maxlen, "Adrenaline Movement");
-            case 3: strcopy(buffer, maxlen, "Target Marking");
+            case 3: strcopy(buffer, maxlen, "Headshot Immunity");
             case 4: strcopy(buffer, maxlen, "Adrenaline Rush");
         }
     }
@@ -4781,7 +4781,7 @@ bool StartDropshipFlyby(int owner, const float target[3])
         return false;
     }
 
-    float direction[3], start[3], angles[3], zeroVelocity[3] = {0.0, 0.0, 0.0};
+    float direction[3], start[3], angles[3];
     float yaw = GetRandomFloat(0.0, 6.283185);
     direction[0] = Cosine(yaw);
     direction[1] = Sine(yaw);
@@ -4806,7 +4806,6 @@ bool StartDropshipFlyby(int owner, const float target[3])
         g_vManagedAssetHomeTarget[dropship][axis] = target[axis];
         g_vManagedAssetVelocity[dropship][axis] = direction[axis] * 850.0;
     }
-    if (zeroVelocity[0] != 0.0) TeleportEntity(dropship, NULL_VECTOR, NULL_VECTOR, zeroVelocity);
     return true;
 }
 
@@ -4861,7 +4860,8 @@ bool StartExplosiveBarrelVolley(int owner, const float target[3])
         velocity[1] = 0.0;
         velocity[2] = 0.0; // TickPayload applies gravity until impact.
         angles[0] = 0.0; angles[1] = GetRandomFloat(0.0, 360.0); angles[2] = 0.0;
-        const char[] modelPath = useBarrelModel ? g_sBarrelModel : g_sGrenadeModel;
+        char modelPath[PLATFORM_MAX_PATH];
+        strcopy(modelPath, sizeof(modelPath), useBarrelModel ? g_sBarrelModel : g_sGrenadeModel);
         int barrel = CreateManagedModelAsset(modelPath, Asset_Grenade, GetClientUserId(owner),
             GetClientTeam(owner), start, angles, 18.0, 8.0);
         if (barrel > MaxClients && barrel < MW2_MAX_ASSET_ENTS && IsValidEntity(barrel))
