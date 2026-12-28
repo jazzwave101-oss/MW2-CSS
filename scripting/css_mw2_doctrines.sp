@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.5-dev2"
+#define PLUGIN_VERSION "0.7.5-dev3"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -4349,9 +4349,11 @@ void PlayAirstrikeAmbience(bool helicopter, const float point[3])
             "ambient/overhead/hel1.wav",
             "ambient/overhead/hel2.wav"
         };
-        EmitSoundToAll(helicopterSounds[GetRandomInt(0, sizeof(helicopterSounds) - 1)],
-            SOUND_FROM_WORLD, SNDCHAN_STATIC, SNDLEVEL_NORMAL, SND_NOFLAGS,
+        char sample[PLATFORM_MAX_PATH];
+        strcopy(sample, sizeof(sample), helicopterSounds[GetRandomInt(0, sizeof(helicopterSounds) - 1)]);
+        EmitSoundToAll(sample, SOUND_FROM_WORLD, SNDCHAN_AUTO, SNDLEVEL_NONE, SND_NOFLAGS,
             0.9, SNDPITCH_NORMAL, -1, point);
+        LogMessage("[CSS-MW2] Broadcast helicopter flyby sound %s (global/no-attenuation).", sample);
     }
     else
     {
@@ -4361,9 +4363,11 @@ void PlayAirstrikeAmbience(bool helicopter, const float point[3])
             "ambient/overhead/plane2.wav",
             "ambient/overhead/plane3.wav"
         };
-        EmitSoundToAll(aircraftSounds[GetRandomInt(0, sizeof(aircraftSounds) - 1)],
-            SOUND_FROM_WORLD, SNDCHAN_STATIC, SNDLEVEL_NORMAL, SND_NOFLAGS,
+        char sample[PLATFORM_MAX_PATH];
+        strcopy(sample, sizeof(sample), aircraftSounds[GetRandomInt(0, sizeof(aircraftSounds) - 1)]);
+        EmitSoundToAll(sample, SOUND_FROM_WORLD, SNDCHAN_AUTO, SNDLEVEL_NONE, SND_NOFLAGS,
             0.9, SNDPITCH_NORMAL, -1, point);
+        LogMessage("[CSS-MW2] Broadcast aircraft flyby sound %s (global/no-attenuation).", sample);
     }
 }
 
@@ -4418,6 +4422,11 @@ void StartAirAttack(int client, const float target[3], int mode, bool useChopper
     // effect still works on test servers; the missing visual is logged above.
     if (aircraft <= MaxClients || aircraft >= MW2_MAX_ASSET_ENTS)
     {
+        if (modelIndex > 0)
+        {
+            PrintToChat(client, "\x04[MW2]\x01 The aircraft model was precached, but its prop entity failed to spawn. Check the server console for model/entity errors.");
+            LogError("[CSS-MW2] Failed to create aircraft prop for model %s (precache index %d); continuing with scripted strike only.", modelPath, modelIndex);
+        }
         if (mode == AirAttack_Suppressive)
             ApplySuppressiveBarrage(GetClientUserId(client), team, strikeTarget);
         else if (mode == AirAttack_StrafingRun)
@@ -6665,6 +6674,15 @@ public Action Cmd_AssetDiagnostics(int client, int args)
         FileExists(g_sRocketModel, true) ? "file" : "missing", g_iRocketModelIndex,
         FileExists(g_sGrenadeModel, true) ? "file" : "missing", g_iGrenadeModelIndex,
         FileExists(g_sDispenserModel, true) ? "file" : "missing", g_iDispenserModelIndex);
+    PrintToChat(client, "\x04[MW2 Air]\x01 Chopper: %s/%d (%s) | Gunship: %s/%d (%s).",
+        FileExists(g_sChopperModel, true) ? "file" : "missing", g_iChopperModelIndex, g_sChopperModel,
+        FileExists(g_sGunshipModel, true) ? "file" : "missing", g_iGunshipModelIndex, g_sGunshipModel);
+    PrintToChat(client, "\x04[MW2 Air]\x01 Sounds: hel1=%d hel2=%d | plane1=%d plane2=%d plane3=%d.",
+        FileExists("sound/ambient/overhead/hel1.wav", true),
+        FileExists("sound/ambient/overhead/hel2.wav", true),
+        FileExists("sound/ambient/overhead/plane1.wav", true),
+        FileExists("sound/ambient/overhead/plane2.wav", true),
+        FileExists("sound/ambient/overhead/plane3.wav", true));
     return Plugin_Handled;
 }
 

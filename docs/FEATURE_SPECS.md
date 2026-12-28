@@ -92,6 +92,13 @@ v0.7.4-dev1 is **compile-verified** by GitHub Actions run #52324031315 using Sou
 - A one-time agent-change hint replaces the recurring doctrine popup. Role changes still prompt the player to choose a doctrine when needed.
 - Helicopter call-ins use the CS:S overhead helicopter sounds; Gunship/plane call-ins use the CS:S overhead plane sounds.
 
+## v0.7.5-dev3 air call-ins and ambience diagnostics
+
+- The asset diagnostic now reports both aircraft model paths/precache indices and all five stock CS:S overhead sound files.
+- Helicopter and plane/jet flyby samples are broadcast with no distance attenuation, avoiding the normal 3D sound falloff from a far-away bombsite.
+- The TF2 buildables archive does not contain the Combine Helicopter or Gunship models; those require separate HL2-compatible model assets. Without a precached aircraft model, scripted payload effects still run, but the visible aircraft prop is skipped.
+- The supplied TF2 archive has a redundant top-level folder and flattened models/materials paths; it contains no VTF texture files. Use the corrected asset-layout ZIP, then add the matching VTFs from the original asset source.
+
 ## v0.7.5 HL2 NPC boundary
 
 - `sm_cssmw2_hl2npc_enabled` remains `0` by default and in the supplied config. The Windows x64 listen-server branch does not have the required native NPC extension, so enabling the cvar alone will not create functional HL2 NPC reinforcements.
