@@ -1,94 +1,54 @@
-# Feature specifications and implementation status
+# Feature specifications — v0.7.4 development
 
-Status labels: **Built** means code is present; **Compile-verified** means CI accepted the SourcePawn source; **Live-tested** means exercised in the target CS:S runtime. v0.7.3-dev1 passed CI run #39 with 0 errors and 229 warnings; v0.7.3-dev2 passed run #44 with 0 errors and 229 warnings; v0.7.3-dev3 passed run #47 with 0 errors and 231 warnings. Live testing remains pending.
+## Native CS:S weapons and economy boundary
 
-## Native buy HUD and dynamic weapon economy
+- Role and doctrine selection changes abilities and progression only; it no longer removes or grants player firearms, sidearms, grenades, armor or defuse kits.
+- The plugin does not install a weapon-ownership hook, block dropped-weapon pickup, intercept buy commands, override native prices, assign starting cash or reward kill cash.
+- CS:S controls player starting equipment, weapon pickup/replacement, weapon selection, buying restrictions and money through its native systems, including `mp_startmoney`.
+- Ordinary quota bots and managed reinforcement bots keep firearms selected by native CS:S bot AI. Role identity still controls their MW2 abilities, Support logic, skins and reinforcement health.
+- The plugin no longer imposes class firearm lists such as M4A1, MP5 or AWP on bots.
 
-- Standard CS:S buy HUD is opened with `!buy` via the native `buymenu` command.
-- `CS_OnGetWeaponPrice` overrides the native lookup; `CS_OnBuyCommand` tracks purchased entities.
-- The catalogue includes 27 firearms and grenade types.
-- Server-local pistol and non-pistol demand pools adjust prices using previous-round spend.
-- Prices change at round start, receive small randomized map openings and persist between maps.
-- A timed fallback supports roundless maps.
-- HUD labels, account deductions, buy-zone/time behavior, entity claims and weapon replacement still need live verification.
+## Doctrine menus and free Engineer team ammunition
 
-## Team ammo support
+- `!ks` opens Conventional or Support menu based on doctrine; `!perks` remains an alias.
+- Engineer-only team ammo resupply is available from either `!ks` menu and via `!ks ammo` / `!ammo`.
+- The resupply is free and supplies reserve ammo to living teammates who have a primary and/or sidearm. It starts a 60-second per-Engineer cooldown only when ammo is actually supplied.
+- Engineer Support Portable Supply remains a separate Support ability.
 
-- Engineer only: both doctrine variants of the `!ks` menu include team-wide reserve-ammo resupply.
-- `!ks ammo` and the legacy `!ammo` command invoke the same action, with an Engineer-only role check in the command/helper path.
-- Defaults: $350 paid once by the Engineer; reserve ammo is supplied to every living teammate on their team who has a purchased primary/sidearm.
-- The action does not charge if no reserve ammo is supplied.
-- Engineer Support tier 3 Portable Supply remains a distinct support ability.
-- The team service still needs multi-player runtime testing.
+## Sentry and dispenser service
 
-## Scout War Machine
+- Friendly bullets/knife hits service a Level 3 sentry: replenish reserve shells/rockets and restore health. It is free; the existing per-entity service throttle remains.
+- Engineer dispenser deployment is free. The one-dispenser-per-owner rule, 45-second cooldown, 300 HP and 180-second lifetime remain.
+- The dispenser continues to heal, restore armor and supply reserve ammo to nearby living teammates.
 
-- Conventional Scout reward slot 3 arms five explosive shells.
-- While armed, holding primary fire (M1) fires one shell per 0.65-second cooldown.
-- The plugin suppresses ordinary primary weapon fire while the War Machine has shells remaining; normal fire returns when depleted.
-- Need to live-test the attack input hook, shell count, cooldown, aim validation, projectile impact and death/respawn behavior.
+## Orbital VSAT radar recon
 
-## Unified killstreak / Support menu and loadout stripping
+- Recon sweep rewards activate a team-wide 10-second radar reveal.
+- The plugin finds the CS:S `CCSPlayerResource.m_bPlayerSpotted` send-property offset and hooks the `cs_player_manager` entity with `SDKHook_ThinkPost`.
+- During an active VSAT window, enemy player indices are marked in the native spotted-player table; CS:S renders the contacts through its existing radar system.
+- Sniper/Scout hit tags create a timed individual radar spot rather than printing each contact's name and distance to chat.
+- The radar property is a per-target spotted flag. The team-scoped timer marks only opposing players; each team already sees its own players on the native radar. Live verification is still required for the specific CS:S x64 build.
 
-- `!ks` opens Conventional reward stock or Support perk tiers based on doctrine.
-- `!perks` remains a backward-compatible alias.
-- `!ks 1-4` selects a Conventional reward or Support tier.
-- Engineer-only team-ammo resupply and Engineer dispenser deployment are additional menu actions, not numbered streak/perk tiers.
-- `!help` first page lists useful commands and gameplay controls, not keyboard binds. `!kshelp` remains an alias to the same guide.
-- Default primary weapons and grenades are stripped as soon as a role is detected, including while waiting for doctrine selection.
-- The native CT USP / T Glock starter pistol is retained and remains usable without market ownership; buying a replacement sidearm removes it.
-- Knife and objective C4 remain utility exceptions.
-- Human role selection no longer grants an assault suit or CT defuse kit. Role selection controls abilities/doctrine, while firearms and grenades are obtained through the market. Managed reinforcement bots retain their separately market-purchased squad weapons.
+## Kill progression and bot AI
 
-## TF2 Level 3 sentry
+- Enemy `player_death` events award Conventional kill progress or Support War Credits to the attacker, including ordinary CS:S bots.
+- Death continues to halve fractional Conventional progress; reward stock and Support credits carry across rounds.
+- Ordinary quota bots and managed reinforcements use role-aware automatic reward/Support logic. The fourth Conventional reward remains excluded from bot AI to avoid recursive reinforcement waves.
+- `!mw2_botdiag` remains available for alive-bot, primary-weapon, role and doctrine diagnostics.
 
-- Dedicated controller with 216 HP, 1100-unit range, visible-enemy selection and idle sweep.
-- 16-damage minigun at 0.10-second intervals; 200 shell capacity.
-- 20 rockets with 100 damage / 180-unit blast radius and three-second launch cadence.
-- Uses local `models/buildables/sentry3.mdl` if present; falls back to the HL2 floor turret otherwise.
-- Controller sets `aim_pitch` / `aim_yaw` pose parameters and requests `idle_off`, `fire` and `fire_rocket` sequences when the TF2 model is active.
-- Friendly bullet/knife hits service an allied Level 3 sentry: up to +40 shells, +8 rockets and +45 HP for $300, capped at 216 HP. This replaces `!sentryrearm`.
-- Live tests still needed for CS:S model animation, prop damage hooks, aim, rocket impacts and friendly-hit detection.
-- Actual TF2 muzzle attachment positions, wrench animation/metal accounting, Wrangler shield and sapper behavior remain future improvements.
+## Support Sniper rifle damage
 
-## Engineer dispenser
+- The Support Sniper damage multiplier applies to assault rifles and automatic sniper rifles: M4A1, AK-47, AUG, SG552, FAMAS, Galil, G3SG1 and SG550.
+- AWP and Scout are excluded. Existing multipliers remain 1.18x and 1.30x at the earned Support tiers.
+- Other generic temporary damage effects (for example Combat Stim) remain independent.
 
-- Engineer can deploy a local TF2 Level 3 dispenser model from the shared `!ks` menu or `!ks dispenser`.
-- Defaults: $1,200 deploy price, 45-second personal cooldown, 300 HP, 320-unit radius and 180-second lifetime.
-- Each service tick restores +8 HP, +4 armor and primary/sidearm reserve ammo to nearby living teammates.
-- Live tests still needed for placement, model/material rendering, service radius, team filtering and destruction.
+## Preserved features
 
-## Ordinary bot loadouts, kill progression and AI
+- Conventional role-specific killstreaks and Support ability trees.
+- Scout M1 War Machine, APC/aircraft/managed payloads, sentry and dispenser controller.
+- Native CS:S bot spawning and reinforcement lifetime management.
+- TF2 model/material manifests; local Valve assets are not committed to the repository.
 
-- Ordinary CT/T `bot_quota` clients receive a mapped role from their current CS:S skin; a random team-valid fallback role is assigned if a bot model cannot be mapped.
-- Bot starting cash is initialized only after `m_iAccount` exists. Their normal market purchase path has a tracked direct primary fallback so account timing/purchase failure cannot leave them with only a knife.
-- Human and bot kills on any opposing player client, including ordinary fake-client bots, are eligible to award progression. Conventional players gain kill progress/reward stock; Support players gain War Credits. Team kills remain excluded.
-- Ordinary bots now automatically use Conventional rewards / Support abilities once unlocked. They share the reward executor and nearest-enemy targeting logic used by managed reinforcements; the fourth reinforcement reward is intentionally excluded to prevent recursive bot spawning.
-- `!mw2_botdiag` audits bot count, live bots, missing primary weapons, unmapped roles and missing doctrines. Per-bot role, doctrine, weapons, kills and reward stock are logged to the server console/log.
-- Runtime verification is still required for every bot model, primary weapon selection, kill credit on normal bots, and automatic reward activation on both teams.
+## Validation status
 
-## Reinforcement insertion and lifetime
-
-- Managed CS:S reinforcement bots last 180 seconds by default.
-- Active squads and pending deployments survive ordinary round transitions.
-- Newly called bots can be explicitly respawned during active rounds.
-- Spawn loadout application is protected against duplicate manager/event calls.
-- Live testing still needed for clutch insertions, team balance, spawn placement and expiry.
-
-## TF2 Skeleton
-
-Skeleton source was inspected, but playable Skeleton NPCs are deferred. Existing scripted APC, Helicopter and Gunship call-ins remain the vehicle-support path.
-
-## TF2 assets and native entities
-
-- The two supplied buildables RARs contain model/companion files and VMT definitions.
-- The VTF images referenced by those VMT files are not included yet.
-- CS:S does not automatically contain TF2's `obj_sentrygun` or `tf_zombie` server entity classes.
-- The optional Monster extension remains independent and opt-in until its Windows x64 ABI, gamedata and detours are verified.
-
-## Validation discipline
-
-- v0.7.3-dev2 removes the unresolved CSTRIKE translated-alias native call and replaces it with local classname/legacy-alias lookup.
-
-- v0.7.3-dev3 fixes ordinary bot market-account timing, gives bots a primary-weapon fallback, counts kills on normal fake-client opponents and runs automatic reward AI for normal quota bots.
-A successful compile is not proof of correct gameplay. Do not label v0.7.3 live-tested until the native buy menu, team resupply, M1 War Machine, sentry service/animation and Engineer dispenser have been exercised in the Windows x64 CS:S listen server.
+v0.7.4-dev1 is **compile-verified** by GitHub Actions run #52324031315 using SourceMod 1.13.0-git7481: 0 errors, 208 warnings. It is not live-game-tested yet. Remaining validation: native player weapon behavior; dropped pickup with full inventory; native bot weapon variety; unchanged money behavior; player/bot kill progression; bot reward use; radar visibility/expiry; free Engineer supply/services; Support Sniper rifle damage.

@@ -1,55 +1,42 @@
 # CS:S MW2 Killstreaks & Doctrines
 
-A Counter-Strike: Source (Source 1) gameplay project bringing MW2-style killstreaks, role doctrines, a native dynamic-price buy HUD, reinforcement squads and TF2-inspired battlefield assets into a CS:S listen or dedicated server.
+A Counter-Strike: Source (Source 1) gameplay project bringing MW2-style killstreaks, role doctrines, native CS:S weapon handling, reinforcement squads and TF2-inspired battlefield assets into a CS:S listen or dedicated server.
 
 ## Current development state
 
-The current development branch is `feature/v0.7.3-native-buy-team-ammo-engineer-tools`, built on the v0.7.2 doctrine-aware command/menu changes. It remains experimental until tested in the Windows x64 CS:S listen server.
+The active development branch is `feature/v0.7.4-native-weapons-vsat-no-economy`. It is a stability pass built on v0.7.3-dev3. SourcePawn CI run #52324031315 compiled it with SourceMod 1.13.0-git7481: **0 errors, 208 warnings**. It remains experimental until tested in the Windows x64 CS:S listen server.
 
-## v0.7.3 development pass
+## v0.7.4 native gameplay stability pass
 
-- **Native buy HUD:** `!buy` opens the game's own `buymenu`; this project changes the weapon price lookup instead of drawing a substitute shop.
-- **Engineer team ammo:** Engineers alone see the $350 whole-team reserve-ammo resupply option in either doctrine. `!ks ammo` and `!ammo` are Engineer-only entry points.
-- **Scout War Machine:** after the Conventional Scout unlocks it, holding primary fire (M1) launches its five explosive shells on a 0.65-second cooldown. Normal primary fire is suppressed while the War Machine is armed.
-- **TF2 Level 3 sentry:** the controller now selects the TF2 `sentry3.mdl` when present, drives its `aim_pitch` / `aim_yaw` pose parameters and requests its `idle_off`, `fire` and `fire_rocket` sequences. If the model is absent it falls back to the HL2 floor turret.
-- **Hit-based sentry service:** friendly bullets or knife hits repair the sentry and replenish shells/rockets; one service action costs $300.
-- **Engineer dispenser:** the Engineer can deploy a TF2 Level 3 dispenser from the shared `!ks` menu. It heals, restores armor and supplies reserve ammo to nearby teammates.
-- **No keybind setup:** `!help` now lists the actual in-game controls and menu actions. It no longer recommends F-key or mouse-side-button binds.
+- **Native player weapons:** role selection changes abilities/doctrine only. The plugin no longer strips primary weapons, sidearms or grenades, intercepts weapon pickups, or blocks full-slot weapon replacement.
+- **Native bot weapons:** ordinary quota bots and managed MW2 reinforcement bots keep the weapons selected by native CS:S bot AI. No class-specific M4A1, MP5, AWP or other firearm is forced by the plugin.
+- **Economy removal:** the plugin no longer assigns starting cash, awards kill cash, changes weapon prices, tracks purchases, persists market prices or maintains weapon-ownership claims. CS:S's own buying, cash and buy-zone rules remain in control. Native `mp_startmoney` determines starting money.
+- **Engineer team ammunition:** Engineer-only whole-team reserve ammo is free and has a per-Engineer cooldown (60 seconds by default). `!ks ammo` and `!ammo` remain the entry points.
+- **Free Engineer structures:** friendly sentry servicing and dispenser deployment no longer cost money; their existing service/deployment cooldowns remain.
+- **Orbital VSAT:** recon sweeps and sniper/scout spot effects write to CS:S's `CCSPlayerResource.m_bPlayerSpotted` table through `cs_player_manager`. Enemy positions are revealed on the native radar for 10 seconds instead of being printed as names and distances in chat. Runtime radar visibility still needs validation.
+- **Rifle damage:** the Support Sniper damage bonus now applies to assault rifles and automatic sniper rifles; the AWP and Scout are excluded.
+- **Progression and bot AI:** kill progress, Support War Credits and automated bot reward use remain. Ordinary bots are still excluded from the fourth reinforcement reward to avoid recursive squad creation.
 
-The v0.7.3-dev2 SourcePawn changes remove the plugin's calls to the unresolved CSTRIKE translated-alias native, preserve the team starter pistol, remove free role-spawn armor/defuser grants, and restrict paid team ammo to Engineers. The v0.7.3-dev3 follow-up fixes bot loadout initialization, counts kills against ordinary CS:S bots, and gives ordinary quota bots their own reward AI. GitHub Actions run #47 compiled dev3 with SourceMod 1.13.0-git7481: 0 errors, 231 warnings. Live listen-server verification is still pending. See `CHANGELOG_v0.7.3-dev.md` and `docs/USER_TESTING_AND_ASSETS.md`.
+## Preserved gameplay systems
 
-## v0.7.3-dev3 bot AI and progression
+- `!ks` opens Conventional killstreaks or Support perks; `!perks` remains an alias.
+- Conventional kill progress and reward stock, Support War Credits, team role mapping and doctrine abilities remain.
+- Scout War Machine uses M1 to fire five explosive shells on a 0.65-second cooldown.
+- The TF2-inspired Level 3 sentry controller, hit-based servicing, Engineer dispenser, APC, Helicopter and Gunship systems remain.
+- Managed reinforcements keep their role visuals, 300 HP, doctrine selection and expiry behavior, but do not receive forced firearms or grenade loadouts.
 
-- Ordinary `bot_quota` bots and managed MW2 reinforcements both earn Conventional reward stock / Support War Credits from enemy kills.
-- Human kills on ordinary bots now count toward human progression; normal bots also receive kill progress when they defeat enemies.
-- Ordinary bots use the same role-aware automatic killstreak/support action logic as managed reinforcements. They do not call the fourth reinforcement reward, avoiding recursive bot spawning.
-- Market initialization waits until CS:S creates `m_iAccount`; bot loadout code has a tracked primary-weapon fallback and assigns a fallback team role if a bot skin cannot be mapped.
-- `!mw2_botdiag` now audits alive bots, primary-weapon presence, mapped roles and doctrine state, with per-bot details in the server console/log.
-
-## v0.7.2 foundation
-
-- `!ks` is doctrine-aware: Conventional opens killstreaks; Support opens perks. `!perks` remains an alias.
-- `!ks 1-4` selects the active doctrine's reward/tier.
-- Default primary weapons and grenades are removed once a role is detected, including before doctrine selection. The native CT USP / T Glock starter pistol, knife and objective C4 remain. Role selection no longer grants an assault suit or CT defuse kit.
-- The help guide retains its role-reference pages.
-
-The v0.7.2 SourcePawn compile passed in GitHub Actions run #27 with 0 errors and 220 warnings.
-
-## Native buy HUD and local market
-
-CS:S uses the native buy menu and its ordinary buy-zone / buy-time restrictions. The plugin overrides prices through `CS_OnGetWeaponPrice`, tracks native purchases with `CS_OnBuyCommand`, and adjusts prices using this server's previous-round demand. Prices persist locally in `addons/sourcemod/data/cssmw2_market.kv`. The implementation does not require a worldwide market service.
+The normal CS:S `B` key continues to open the native buy menu according to the client's own key binding. This plugin does not rebind it or provide a custom `!buy` shop.
 
 ## TF2 assets
 
-The user-supplied buildables archives contain the TF2 sentry/dispenser model files and VMT material definitions. The VTF texture images are not present in those two archives, so the models still need their referenced textures before their appearance can be considered complete. `addons/sourcemod/configs/css_mw2_model_downloads.txt` lists the supplied 60 VMT definitions and 73 referenced VTF paths; missing textures are counted in the startup log. See `docs/TF2_ASSET_PORTING.md` for the outstanding texture list.
+The supplied buildables archives contain the TF2 sentry/dispenser model files and VMT definitions, but not the referenced VTF textures. The model appearance therefore still needs the texture tree from the local TF2 installation. See `docs/TF2_ASSET_PORTING.md` for outstanding texture paths.
 
 No Valve-owned model, material, sound, particle or map binaries are committed here.
 
 ## Project tracks
 
-- **Gameplay plugin:** SourcePawn owns roles/doctrines, reward progression, weapon pricing, bot intelligence, reinforcements, scripted vehicles, the Level 3 sentry and Engineer dispenser.
+- **Gameplay plugin:** SourcePawn owns roles/doctrines, reward progression, native-radar VSAT, bot intelligence, reinforcements, scripted vehicles, the Level 3 sentry and Engineer dispenser.
 - **Native Monster extension:** separate optional C++ workstream. The Windows x64 probe is only a loader/ABI test, not a completed NPC port.
-- **Vehicle and building visuals:** optional local-only APC / Helicopter / Gunship reskins and TF2 buildable model integration.
 - **Skeleton NPCs:** deferred; the current vehicle-support design does not need a separate Skeleton bot system.
 
 ## Key documentation
@@ -57,16 +44,13 @@ No Valve-owned model, material, sound, particle or map binaries are committed he
 - `ROADMAP.md`
 - `docs/ARCHITECTURE.md`
 - `docs/FEATURE_SPECS.md`
-- `docs/V0.7.1_GAMEPLAY.md`
-- `CHANGELOG_v0.7.2-dev.md`
-- `CHANGELOG_v0.7.3-dev.md`
 - `docs/TF2_ASSET_PORTING.md`
 - `docs/USER_TESTING_AND_ASSETS.md`
-- `docs/PLAYTEST_v0.6.0.md`
+- `CHANGELOG_v0.7.4-dev.md`
 
 ## Compatibility boundaries
 
-- This is a Counter-Strike: Source / Source 1 project. CS2 / Source 2 binaries are not directly compatible.
+- This is Counter-Strike: Source / Source 1. CS2 / Source 2 binaries are not directly compatible.
 - A TF2 model does not import TF2's server-side entity class into CS:S.
 - A SourcePawn prop/model is not automatically an NPC with native schedules or NextBot navigation.
 - Do not commit Valve game assets or untested DLLs.
@@ -74,4 +58,4 @@ No Valve-owned model, material, sound, particle or map binaries are committed he
 
 ## Builds
 
-The SourcePawn workflow downloads the matching SourceMod 1.13.0-git7481 compiler, compiles `scripting/css_mw2_doctrines.sp` and uploads `css_mw2_doctrines.smx`. The separate Monster workflow builds the Windows x64 extension probe. Workflow artifacts are retained for 30 days.
+The SourcePawn workflow compiles `scripting/css_mw2_doctrines.sp` with SourceMod 1.13.0-git7481 and uploads `css_mw2_doctrines.smx`. The separate Monster workflow builds the Windows x64 extension probe.
