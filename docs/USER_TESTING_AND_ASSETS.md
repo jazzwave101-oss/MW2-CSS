@@ -1,6 +1,6 @@
 # How to test v0.7.3 on the Windows x64 CS:S listen server
 
-GitHub Actions run #43 compiled v0.7.3-dev2 with SourceMod 1.13.0-git7481: 0 errors and 230 warnings. Runtime tests are still pending.
+GitHub Actions run #44 compiled v0.7.3-dev2 with SourceMod 1.13.0-git7481: 0 errors and 229 warnings. Runtime tests are still pending.
 
 ## 1. Native CS:S buy HUD and dynamic prices
 
