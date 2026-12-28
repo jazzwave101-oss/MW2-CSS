@@ -148,8 +148,8 @@ The new optional asset cvars are:
 
 These paths default to conventional HL2 model locations but those assets are not part of the supplied TF2 buildables archive. Install the matching model, VVD, VTX, PHY (where provided) and material files on the server and clients. If models are missing, scripted troop/payload effects can still run with fallback visuals or without the aircraft prop.
 
-The Antlion Guardian and Zombie Swarm still depend on the optional NPCs-in-CS:S extension, which the current Windows x64 CS:S environment does not have. Raising the Antlion health to 1000 does not make that Linux-only NPC dependency available on Windows.
+The Antlion Guardian and Zombie Swarm still depend on the optional NPCs-in-CS:S extension, which the current Windows x64 CS:S environment does not have. Raising the Antlion health to 1000 does not make that Linux-only NPC dependency available on Windows. Phoenix Conventional's 1000-HP Antlion reward therefore remains unavailable in this Windows build.
 
 ### Validation boundary
 
-Dev7 source/config/doc updates are pushed. GitHub Actions run #80 compiled with SourceMod 1.13.0.7481 with 0 errors and 252 warnings. APC landing/collision, VSAT marker visibility, weapon-kit AI usage, shield integration, dropship visuals, C4 distribution and multi-client effects still need Windows x64 listen-server testing.
+Dev7 source/config/doc updates are pushed. GitHub Actions run #86 compiled the current PR head with SourceMod 1.13.0.7481: 0 errors and 252 warnings. Compilation does not establish runtime behavior. APC landing/collision, VSAT marker visibility, bot weapon selection, shield integration, dropship visuals/audio, C4 delivery and multi-client effects still need Windows x64 listen-server testing.
