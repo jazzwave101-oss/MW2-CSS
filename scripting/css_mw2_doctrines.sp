@@ -2060,16 +2060,33 @@ void ExecuteKillstreakAtPoint(int client, int slot, const float point[3])
     GetConventionalRewardName(role, slot, reward, sizeof(reward));
 
     // Vehicles and aircraft announce themselves after their visual/scripted
-    // deployment has actually been started. Failed APC creation refunds stock.
+    // deployment has actually been started. Failed deployment refunds stock.
+    if (role == Role_Soldier && slot == 0)
+    {
+        if (!StartAPCConvoy(client, point, false))
+            g_iRewardStock[client][role][slot]++;
+        return;
+    }
+    if (role == Role_Sniper && slot == 0)
+    {
+        LaunchHunterKillerAtPoint(client, point, 155.0, 300.0);
+        return;
+    }
+    if (role == Role_Sniper && slot == 2)
+    {
+        if (!StartStationaryAPCSentry(client, point, true))
+            g_iRewardStock[client][role][slot]++;
+        return;
+    }
     if (role == Role_Demoman && slot == 2)
     {
         if (!StartAPCConvoy(client, point, false))
             g_iRewardStock[client][role][slot]++;
         return;
     }
-    if (role == Role_Engineer && (slot == 0 || slot == 1))
+    if (role == Role_Engineer && slot == 0)
     {
-        if (!StartStationaryAPCSentry(client, point, slot == 1))
+        if (!StartStationaryAPCSentry(client, point, false))
             g_iRewardStock[client][role][slot]++;
         return;
     }
@@ -2136,18 +2153,57 @@ void ExecuteKillstreakAtPoint(int client, int slot, const float point[3])
     ApplyBlastAtPoint(client, point, radius, damage, true);
 }
 
+int GrantBombsToTerrorists()
+{
+    int granted = 0;
+    for (int target = 1; target <= MaxClients; target++)
+    {
+        if (!IsValidClient(target, true) || GetClientTeam(target) != TEAM_T)
+            continue;
+        int existing = GetPlayerWeaponSlot(target, 4);
+        if (existing > MaxClients && IsValidEntity(existing))
+            continue;
+        int bomb = GivePlayerItem(target, "weapon_c4");
+        if (bomb > MaxClients && IsValidEntity(bomb))
+        {
+            EquipPlayerWeapon(target, bomb);
+            granted++;
+        }
+    }
+    return granted;
+}
+
+int StripCTPrimaryAmmo()
+{
+    int affected = 0;
+    for (int target = 1; target <= MaxClients; target++)
+    {
+        if (!IsValidClient(target, true) || GetClientTeam(target) != TEAM_CT)
+            continue;
+        int primary = GetPlayerWeaponSlot(target, 0);
+        if (primary > MaxClients && IsValidEntity(primary))
+        {
+            if (HasEntProp(primary, Prop_Send, "m_iClip1"))
+                SetEntProp(primary, Prop_Send, "m_iClip1", 0);
+            if (HasEntProp(primary, Prop_Send, "m_iPrimaryAmmoType"))
+            {
+                int ammoType = GetEntProp(primary, Prop_Send, "m_iPrimaryAmmoType");
+                if (ammoType >= 0 && HasEntProp(target, Prop_Send, "m_iAmmo"))
+                    SetEntProp(target, Prop_Send, "m_iAmmo", 0, 4, ammoType);
+            }
+            affected++;
+        }
+    }
+    return affected;
+}
+
 void ExecuteNonTargetReward(int client, int role, int slot)
 {
     char reward[80];
     GetConventionalRewardName(role, slot, reward, sizeof(reward));
     PrintToChatAll("\x04[MW2]\x03 %N\x01 activated %s!", client, reward);
 
-    if (role == Role_Soldier && slot == 0)
-    {
-        ActivateTeamVSAT(client, 10.0);
-
-    }
-    else if (role == Role_Pyro && slot == 2)
+    if (role == Role_Pyro && slot == 2)
     {
         float origin[3];
         GetClientAbsOrigin(client, origin);
@@ -2157,14 +2213,6 @@ void ExecuteNonTargetReward(int client, int role, int slot)
         g_fDamageBoostUntil[client] = GetGameTime() + 9.0;
         IgniteEnemiesInRadius(client, origin, 245.0, 6.0);
         PrintToChat(client, "\x04[MW2]\x01 Inferno Rage: self-repair, full armor, enhanced damage and a 9-second speed surge.");
-    }
-    else if (role == Role_Sniper && slot == 0)
-    {
-        ActivateTeamVSAT(client, 10.0);
-    }
-    else if (role == Role_Sniper && slot == 2)
-    {
-        ActivateHunterKiller(client);
     }
     else if (role == Role_Medic && slot == 1)
     {
@@ -2198,21 +2246,28 @@ void ExecuteNonTargetReward(int client, int role, int slot)
     {
         ActivateEmergencyRecall(client);
     }
+    else if (role == Role_Engineer && slot == 1)
+    {
+        g_fInvisibilityUntil[client] = GetGameTime() + 3.0;
+        SetEntityRenderMode(client, RENDER_TRANSCOLOR);
+        SetEntityRenderColor(client, 255, 255, 255, 0);
+        PrintToChat(client, "\x04[MW2]\x01 Tactical Invisibility active for 3 seconds.");
+    }
     else if (role == Role_Scout && slot == 0)
     {
-        ActivateTeamVSAT(client, 10.0);
+        int granted = GrantBombsToTerrorists();
+        PrintToChatAll("\x04[MW2]\x03 %N\x01 distributed C4 to %d Terrorist(s).", client, granted);
     }
     else if (role == Role_Scout && slot == 1)
-    {
-        g_fSpeedBuffUntil[client] = GetGameTime() + 10.0;
-        g_fScoutRageUntil[client] = GetGameTime() + 10.0;
-        PrintToChat(client, "\x04[MW2]\x01 Scout Frenzy active: SMG speed, sustained reserve ammo and reduced recoil for 10 seconds!");
-    }
-    else if (role == Role_Scout && slot == 2)
     {
         g_iWarMachineAmmo[client] = 5;
         g_fWarMachineNextShot[client] = 0.0;
         PrintToChat(client, "\x04[MW2]\x01 WAR MACHINE armed: five explosive shells. Aim and hold M1 to fire; 0.65-second cycling cooldown.");
+    }
+    else if (role == Role_Scout && slot == 2)
+    {
+        int affected = StripCTPrimaryAmmo();
+        PrintToChatAll("\x04[MW2]\x03 %N\x01 triggered PRIMARY AMMO BLACKOUT! %d CT player(s) lost primary ammunition.", client, affected);
     }
     else if (role == Role_Demoman)
     {
@@ -4831,6 +4886,32 @@ void LaunchAirPayloads(int client, int team, const float target[3], int mode, co
             CreateTimer(flightTime + float(i) * 0.10, Timer_DelayedPayloadImpact, CreateDataPackForPayload(ownerUserId, team, impact, payloadDamage, payloadRadius, incendiary), TIMER_FLAG_NO_MAPCHANGE);
         }
     }
+}
+
+void LaunchHunterKillerAtPoint(int client, const float target[3], float damage, float radius)
+{
+    if (!IsValidClient(client, true))
+        return;
+    float start[3], angles[3], direction[3];
+    GetClientEyePosition(client, start);
+    MakeVectorFromPoints(start, target, direction);
+    float distance = GetVectorLength(direction);
+    if (distance < 1.0)
+    {
+        PrintToChat(client, "\x04[MW2]\x01 Hunter-Killer target is too close.");
+        return;
+    }
+    GetVectorAngles(direction, angles);
+    int projectile = -1;
+    if (g_iRocketModelIndex > 0)
+        projectile = CreateManagedModelAsset(g_sRocketModel, Asset_Rocket, GetClientUserId(client),
+            GetClientTeam(client), start, angles, 18.0, 6.0);
+    if (projectile > MaxClients && projectile < MW2_MAX_ASSET_ENTS)
+        SetPayloadData(projectile, target, direction, damage, radius, false);
+    else
+        CreateTimer(distance / 1550.0, Timer_DelayedPayloadImpact,
+            CreateDataPackForPayload(GetClientUserId(client), GetClientTeam(client), target, damage, radius, false), TIMER_FLAG_NO_MAPCHANGE);
+    PrintToChatAll("\x04[MW2]\x03 %N\x01 launched a HUNTER-KILLER missile!", client);
 }
 
 void SetPayloadData(int entity, const float target[3], const float velocity[3], float damage, float radius, bool incendiary)
