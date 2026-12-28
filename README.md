@@ -46,7 +46,7 @@ No Valve-owned model, material, sound, particle or map binaries are committed he
 
 ## Project tracks
 
-- **Gameplay plugin:** SourcePawn owns roles/doctrines, reward progression, native-radar VSAT, bot intelligence, reinforcements, scripted vehicles, the Level 3 sentry and Engineer dispenser.
+- **Gameplay plugin:** SourcePawn owns roles/doctrines, reward progression, first-person team-only VSAT contact markers, bot intelligence, reinforcements, scripted vehicles, the Level 3 sentry and Engineer dispenser.
 - **Native Monster extension:** separate optional C++ workstream. The Windows x64 probe is only a loader/ABI test, not a completed NPC port.
 - **Skeleton NPCs:** deferred; the current vehicle-support design does not need a separate Skeleton bot system.
 
