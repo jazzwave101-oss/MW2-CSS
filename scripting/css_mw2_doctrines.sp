@@ -242,6 +242,13 @@ ConVar g_cvAirPayloadDamage;
 ConVar g_cvAirPayloadRadius;
 ConVar g_cvAirPayloadCount;
 ConVar g_cvAssetTeamTint;
+ConVar g_cvSentry3Range;
+ConVar g_cvSentry3BulletDamage;
+ConVar g_cvSentry3FireInterval;
+ConVar g_cvSentry3RocketDamage;
+ConVar g_cvSentry3RocketRadius;
+ConVar g_cvSentry3RocketAmmo;
+ConVar g_cvSentry3RocketInterval;
 
 int g_iRole[MAXPLAYERS + 1];
 int g_iDoctrine[MAXPLAYERS + 1];
@@ -309,6 +316,13 @@ float g_vManagedAssetHomeTarget[MW2_MAX_ASSET_ENTS][3];
 float g_vManagedAssetVelocity[MW2_MAX_ASSET_ENTS][3];
 float g_fManagedAssetNextTargetScan[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetHuntUntil[MW2_MAX_ASSET_ENTS];
+int g_iManagedAssetSentryLevel[MW2_MAX_ASSET_ENTS];
+int g_iManagedAssetSentryRocketAmmo[MW2_MAX_ASSET_ENTS];
+float g_fManagedAssetSentryNextRocket[MW2_MAX_ASSET_ENTS];
+float g_fManagedAssetSentryBaseYaw[MW2_MAX_ASSET_ENTS];
+float g_fManagedAssetSentryYaw[MW2_MAX_ASSET_ENTS];
+float g_fManagedAssetSentryPitch[MW2_MAX_ASSET_ENTS];
+int g_iManagedAssetSentrySweepDirection[MW2_MAX_ASSET_ENTS];
 Handle g_hManagedAssetTimer;
 bool g_bPendingSupportAPCTarget[MAXPLAYERS + 1];
 
@@ -441,6 +455,13 @@ public void OnPluginStart()
     g_cvAirPayloadRadius = CreateConVar("sm_cssmw2_air_payload_radius", "190.0", "Rocket / grenade payload blast radius.", FCVAR_NONE, true, 50.0, true, 600.0);
     g_cvAirPayloadCount = CreateConVar("sm_cssmw2_air_payload_count", "4", "Payload count for standard rocket and bomber attacks.", FCVAR_NONE, true, 1.0, true, 10.0);
     g_cvAssetTeamTint = CreateConVar("sm_cssmw2_asset_team_tint", "1", "Tint T aircraft red and CT aircraft blue.", FCVAR_NONE, true, 0.0, true, 1.0);
+    g_cvSentry3Range = CreateConVar("sm_cssmw2_sentry3_range", "1100.0", "Level 3 TF2-style sentry target range.", FCVAR_NONE, true, 128.0, true, 3000.0);
+    g_cvSentry3BulletDamage = CreateConVar("sm_cssmw2_sentry3_bullet_damage", "16.0", "Level 3 sentry minigun damage per bullet.", FCVAR_NONE, true, 1.0, true, 100.0);
+    g_cvSentry3FireInterval = CreateConVar("sm_cssmw2_sentry3_fire_interval", "0.10", "Seconds between Level 3 sentry minigun rounds.", FCVAR_NONE, true, 0.05, true, 1.0);
+    g_cvSentry3RocketDamage = CreateConVar("sm_cssmw2_sentry3_rocket_damage", "100.0", "Level 3 sentry rocket blast damage.", FCVAR_NONE, true, 1.0, true, 500.0);
+    g_cvSentry3RocketRadius = CreateConVar("sm_cssmw2_sentry3_rocket_radius", "180.0", "Level 3 sentry rocket blast radius.", FCVAR_NONE, true, 32.0, true, 600.0);
+    g_cvSentry3RocketAmmo = CreateConVar("sm_cssmw2_sentry3_rocket_ammo", "20", "Rocket ammunition carried by a Level 3 sentry.", FCVAR_NONE, true, 0.0, true, 100.0);
+    g_cvSentry3RocketInterval = CreateConVar("sm_cssmw2_sentry3_rocket_interval", "3.0", "Seconds between Level 3 sentry rockets.", FCVAR_NONE, true, 0.5, true, 30.0);
     g_cvBotQuotaMode = FindConVar("bot_quota_mode");
     g_cvBotQuota = FindConVar("bot_quota");
 
@@ -3114,6 +3135,13 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
         g_fManagedAssetNextThink[entity] = GetGameTime();
         g_fManagedAssetNextAttack[entity] = GetGameTime() + 0.8;
         g_fManagedAssetNextTargetScan[entity] = GetGameTime();
+        g_iManagedAssetSentryLevel[entity] = 0;
+        g_iManagedAssetSentryRocketAmmo[entity] = 0;
+        g_fManagedAssetSentryNextRocket[entity] = 0.0;
+        g_fManagedAssetSentryBaseYaw[entity] = angles[1];
+        g_fManagedAssetSentryYaw[entity] = angles[1];
+        g_fManagedAssetSentryPitch[entity] = 0.0;
+        g_iManagedAssetSentrySweepDirection[entity] = 1;
         g_fManagedAssetHuntUntil[entity] = 0.0;
         g_fManagedAssetStuckSince[entity] = 0.0;
         g_bManagedAssetAttackStarted[entity] = false;
@@ -3196,6 +3224,8 @@ void RemoveManagedAsset(int entity)
     g_iManagedAssetType[entity] = Asset_None;
     g_fManagedAssetHuntUntil[entity] = 0.0;
     g_fManagedAssetNextTargetScan[entity] = 0.0;
+    g_iManagedAssetSentryLevel[entity] = 0;
+    g_iManagedAssetSentryRocketAmmo[entity] = 0;
     if (IsValidEntity(entity))
         RemoveEntity(entity);
 }
@@ -3605,6 +3635,186 @@ public bool TraceFilter_APCFire(int entity, int contentsMask, any data)
     return entity != data;
 }
 
+float NormalizeSentryAngle(float angle)
+{
+    while (angle > 180.0)
+        angle -= 360.0;
+    while (angle < -180.0)
+        angle += 360.0;
+    return angle;
+}
+
+bool FindLevel3SentryTarget(int entity, const float start[3], int &bestTarget, float bestEnd[3])
+{
+    bestTarget = 0;
+    float bestDistance = g_cvSentry3Range.FloatValue;
+    int team = g_iManagedAssetTeam[entity];
+
+    for (int enemy = 1; enemy <= MaxClients; enemy++)
+    {
+        if (!IsValidClient(enemy, true) || GetClientTeam(enemy) == team)
+            continue;
+
+        float end[3];
+        GetClientEyePosition(enemy, end);
+        float distance = GetVectorDistance(start, end);
+        if (distance > bestDistance)
+            continue;
+
+        Handle trace = TR_TraceRayFilterEx(start, end, MASK_SHOT, RayType_EndPoint, TraceFilter_APCFire, entity);
+        bool visible = false;
+        if (trace != INVALID_HANDLE)
+        {
+            visible = TR_DidHit(trace) && TR_GetEntityIndex(trace) == enemy;
+            delete trace;
+        }
+
+        if (visible)
+        {
+            bestTarget = enemy;
+            bestDistance = distance;
+            for (int axis = 0; axis < 3; axis++)
+                bestEnd[axis] = end[axis];
+        }
+    }
+    return bestTarget > 0;
+}
+
+void LaunchLevel3SentryRocket(int entity, const float start[3], const float target[3], float now)
+{
+    if (g_iManagedAssetSentryRocketAmmo[entity] <= 0
+        || now < g_fManagedAssetSentryNextRocket[entity])
+        return;
+
+    float direction[3], angles[3], zeroVelocity[3] = {0.0, 0.0, 0.0};
+    MakeVectorFromPoints(start, target, direction);
+    NormalizeVector(direction, direction);
+    GetVectorAngles(direction, angles);
+
+    int ownerUserId = g_iManagedAssetOwnerUserId[entity];
+    int team = g_iManagedAssetTeam[entity];
+    int projectile = -1;
+    if (g_iRocketModelIndex > 0)
+        projectile = CreateManagedModelAsset(g_sRocketModel, Asset_Rocket, ownerUserId, team,
+            start, angles, 18.0, 5.0);
+
+    if (projectile > MaxClients && projectile < MW2_MAX_ASSET_ENTS && IsValidEntity(projectile))
+    {
+        SetPayloadData(projectile, target, zeroVelocity,
+            g_cvSentry3RocketDamage.FloatValue, g_cvSentry3RocketRadius.FloatValue, false);
+    }
+    else
+    {
+        CreateTimer(0.45, Timer_DelayedPayloadImpact,
+            CreateDataPackForPayload(ownerUserId, team, target,
+                g_cvSentry3RocketDamage.FloatValue, g_cvSentry3RocketRadius.FloatValue, false),
+            TIMER_FLAG_NO_MAPCHANGE);
+    }
+
+    g_iManagedAssetSentryRocketAmmo[entity]--;
+    g_fManagedAssetSentryNextRocket[entity] = now + g_cvSentry3RocketInterval.FloatValue;
+}
+
+void TickLevel3Sentry(int entity, float now)
+{
+    float origin[3], start[3];
+    GetEntPropVector(entity, Prop_Data, "m_vecOrigin", origin);
+    start[0] = origin[0];
+    start[1] = origin[1];
+    start[2] = origin[2] + 50.0;
+
+    int target = 0;
+    float targetPosition[3];
+    bool hasTarget = FindLevel3SentryTarget(entity, start, target, targetPosition);
+
+    float desiredYaw = g_fManagedAssetSentryBaseYaw[entity];
+    float desiredPitch = 0.0;
+    if (hasTarget)
+    {
+        float direction[3], desiredAngles[3];
+        MakeVectorFromPoints(start, targetPosition, direction);
+        GetVectorAngles(direction, desiredAngles);
+        desiredYaw = desiredAngles[1];
+        desiredPitch = NormalizeSentryAngle(desiredAngles[0]);
+        if (desiredPitch > 50.0)
+            desiredPitch = 50.0;
+        if (desiredPitch < -50.0)
+            desiredPitch = -50.0;
+    }
+    else
+    {
+        desiredYaw += float(g_iManagedAssetSentrySweepDirection[entity]) * 50.0;
+        float sweepDifference = NormalizeSentryAngle(desiredYaw - g_fManagedAssetSentryYaw[entity]);
+        if (FloatAbs(sweepDifference) < 3.0)
+        {
+            g_iManagedAssetSentrySweepDirection[entity] *= -1;
+            desiredYaw = g_fManagedAssetSentryBaseYaw[entity]
+                + float(g_iManagedAssetSentrySweepDirection[entity]) * 50.0;
+        }
+    }
+
+    // Servo movement mirrors TF2's search/attack state machine: slow scanning,
+    // faster tracking, pitch clamping and a small alignment tolerance.
+    float yawDifference = NormalizeSentryAngle(desiredYaw - g_fManagedAssetSentryYaw[entity]);
+    float yawRate = hasTarget ? 200.0 : 90.0;
+    float maxYawStep = yawRate * AIR_ASSET_INTERVAL;
+    if (yawDifference > maxYawStep)
+        yawDifference = maxYawStep;
+    else if (yawDifference < -maxYawStep)
+        yawDifference = -maxYawStep;
+    g_fManagedAssetSentryYaw[entity] = NormalizeSentryAngle(g_fManagedAssetSentryYaw[entity] + yawDifference);
+
+    float pitchDifference = desiredPitch - g_fManagedAssetSentryPitch[entity];
+    float maxPitchStep = 150.0 * AIR_ASSET_INTERVAL;
+    if (pitchDifference > maxPitchStep)
+        pitchDifference = maxPitchStep;
+    else if (pitchDifference < -maxPitchStep)
+        pitchDifference = -maxPitchStep;
+    g_fManagedAssetSentryPitch[entity] += pitchDifference;
+
+    float sentryAngles[3];
+    sentryAngles[0] = g_fManagedAssetSentryPitch[entity];
+    sentryAngles[1] = g_fManagedAssetSentryYaw[entity];
+    sentryAngles[2] = 0.0;
+    TeleportEntity(entity, NULL_VECTOR, sentryAngles, NULL_VECTOR);
+
+    if (!hasTarget)
+        return;
+
+    bool aligned = FloatAbs(NormalizeSentryAngle(desiredYaw - g_fManagedAssetSentryYaw[entity])) <= 8.0
+        && FloatAbs(desiredPitch - g_fManagedAssetSentryPitch[entity]) <= 8.0;
+    if (!aligned)
+        return;
+
+    int owner = GetClientOfUserId(g_iManagedAssetOwnerUserId[entity]);
+    if (owner <= 0 || !IsClientInGame(owner))
+        owner = 0;
+
+    if (now >= g_fManagedAssetNextAttack[entity])
+    {
+        SDKHooks_TakeDamage(target, entity, owner, g_cvSentry3BulletDamage.FloatValue, DMG_BULLET);
+
+        if (g_iAPCTracerSprite > 0)
+        {
+            int color[4];
+            if (g_iManagedAssetTeam[entity] == TEAM_T)
+            {
+                color[0] = 255; color[1] = 72; color[2] = 72; color[3] = 230;
+            }
+            else
+            {
+                color[0] = 72; color[1] = 132; color[2] = 255; color[3] = 230;
+            }
+            TE_SetupBeamPoints(start, targetPosition, g_iAPCTracerSprite, 0, 0, 0,
+                0.06, 1.7, 0.5, 0, 0.0, color, 0);
+            TE_SendToAll(0.0);
+        }
+        g_fManagedAssetNextAttack[entity] = now + g_cvSentry3FireInterval.FloatValue;
+    }
+
+    LaunchLevel3SentryRocket(entity, start, targetPosition, now);
+}
+
 void FireAPCTurret(int entity, const float origin[3], float now)
 {
     int team = g_iManagedAssetTeam[entity];
@@ -3953,7 +4163,9 @@ public Action Timer_ManagedAssets(Handle timer)
         }
         else if (type == Asset_Sentry)
         {
-            if (now >= g_fManagedAssetNextAttack[entity])
+            if (g_iManagedAssetSentryLevel[entity] >= 3)
+                TickLevel3Sentry(entity, now);
+            else if (now >= g_fManagedAssetNextAttack[entity])
                 FireAPCTurret(entity, g_vManagedAssetTarget[entity], now);
         }
         else if (type == Asset_Chopper || type == Asset_Gunship)
@@ -4187,28 +4399,57 @@ bool StartStationaryAPCSentry(int owner, const float target[3], bool level3)
         return false;
     }
 
-    float origin[3], angles[3] = {0.0, 0.0, 0.0};
-    for (int axis = 0; axis < 3; axis++) origin[axis] = target[axis];
+    float origin[3], angles[3];
+    for (int axis = 0; axis < 3; axis++)
+        origin[axis] = target[axis];
     origin[2] += 8.0;
+    GetClientAbsAngles(owner, angles);
 
-    float health = level3 ? 1800.0 : 750.0;
+    // TF2's stock Level 3 sentry has 216 HP, a 1100-unit targeting range,
+    // rapid 16-damage minigun fire and a 100-damage rocket every 3 seconds.
+    float health = level3 ? 216.0 : 150.0;
     float lifetime = level3 ? 105.0 : 65.0;
     int sentry = CreateManagedModelAsset(g_sSentryModel, Asset_Sentry, GetClientUserId(owner),
         GetClientTeam(owner), origin, angles, health, lifetime);
     if (sentry <= MaxClients || sentry >= MW2_MAX_ASSET_ENTS || !IsValidEntity(sentry))
         return false;
 
-    // Stationary floor turret: no APC model or movement, only team-aware tracking/fire.
     for (int axis = 0; axis < 3; axis++)
         g_vManagedAssetTarget[sentry][axis] = origin[axis];
-    g_fManagedAssetDamage[sentry] = level3 ? 28.0 : 12.0;
-    g_fManagedAssetRadius[sentry] = level3 ? 1900.0 : 1250.0;
-    g_fManagedAssetAttackInterval[sentry] = level3 ? 0.18 : 0.34;
-    g_fManagedAssetNextThink[sentry] = GetGameTime();
-    g_fManagedAssetNextAttack[sentry] = GetGameTime() + 0.5;
 
-    PrintToChatAll("\x04[MW2]\x03 %N\x01 deployed a %s FLOOR TURRET! It will defend the marked position until destroyed or expired.",
-        owner, level3 ? "LEVEL 3" : "FIELD");
+    if (level3)
+    {
+        g_iManagedAssetSentryLevel[sentry] = 3;
+        g_iManagedAssetSentryRocketAmmo[sentry] = g_cvSentry3RocketAmmo.IntValue;
+        g_fManagedAssetSentryNextRocket[sentry] = GetGameTime() + 1.5;
+        g_fManagedAssetSentryBaseYaw[sentry] = angles[1];
+        g_fManagedAssetSentryYaw[sentry] = angles[1];
+        g_fManagedAssetSentryPitch[sentry] = 0.0;
+        g_iManagedAssetSentrySweepDirection[sentry] = 1;
+        g_fManagedAssetDamage[sentry] = g_cvSentry3BulletDamage.FloatValue;
+        g_fManagedAssetRadius[sentry] = g_cvSentry3Range.FloatValue;
+        g_fManagedAssetAttackInterval[sentry] = g_cvSentry3FireInterval.FloatValue;
+        g_fManagedAssetNextAttack[sentry] = GetGameTime() + 0.5;
+
+        // TF2 buildable models expose team skins. The fallback Combine turret
+        // simply ignores m_nSkin, so this remains safe without TF2 content.
+        if (HasEntProp(sentry, Prop_Send, "m_nSkin"))
+            SetEntProp(sentry, Prop_Send, "m_nSkin", (GetClientTeam(owner) == TEAM_CT) ? 1 : 0);
+
+        PrintToChatAll("\x04[MW2]\x03 %N\x01 deployed a LEVEL 3 SENTRY! 216 HP | 16-damage minigun | %d rockets | 1100-unit scan range.",
+            owner, g_iManagedAssetSentryRocketAmmo[sentry]);
+    }
+    else
+    {
+        g_iManagedAssetSentryLevel[sentry] = 1;
+        g_fManagedAssetDamage[sentry] = 12.0;
+        g_fManagedAssetRadius[sentry] = 1250.0;
+        g_fManagedAssetAttackInterval[sentry] = 0.34;
+        g_fManagedAssetNextAttack[sentry] = GetGameTime() + 0.5;
+        PrintToChatAll("\x04[MW2]\x03 %N\x01 deployed a FIELD TURRET! It will defend the marked position until destroyed or expired.", owner);
+    }
+
+    g_fManagedAssetNextThink[sentry] = GetGameTime();
     return true;
 }
 
