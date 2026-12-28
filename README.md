@@ -4,17 +4,17 @@ A Counter-Strike: Source (Source 1) gameplay project bringing MW2-style killstre
 
 ## Current development state
 
-The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`, built on the compile-verified v0.7.4 base. SourcePawn CI run #52330039132 compiled v0.7.5 with SourceMod 1.13.0-git7481: **0 errors, 213 warnings**. It remains experimental until tested in the Windows x64 CS:S listen server.
+The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`; the current working source is v0.7.6-dev7. Dev7 changes have been pushed to draft PR #6 and are **awaiting a fresh compile and Windows x64 live test**. Do not treat the new APC, VSAT, weapon loadouts or dropship behaviours as runtime-verified yet.
 
 ## v0.7.4 native gameplay stability pass
 
 - **Native player weapons:** role selection changes abilities/doctrine only. The plugin no longer strips primary weapons, sidearms or grenades, intercepts weapon pickups, or blocks full-slot weapon replacement.
-- **Native bot weapons:** ordinary quota bots and managed MW2 reinforcement bots keep the weapons selected by native CS:S bot AI. No class-specific M4A1, MP5, AWP or other firearm is forced by the plugin.
+- **Reinforcement equipment:** managed MW2 reinforcement bots now receive explicit role-specific weapon kits (M4A1, MP5, M3, AWP, M249, sidearms and grenades) and $16,000. The GIGN shield kit uses `weapon_elite` by default and depends on the external Bulletproof Shield plugin; configure `sm_cssmw2_gign_shield_weapon` to match its shield weapon classname if changed.
 - **Economy removal:** the plugin no longer assigns starting cash, awards kill cash, changes weapon prices, tracks purchases, persists market prices or maintains weapon-ownership claims. CS:S's own buying, cash and buy-zone rules remain in control. Native `mp_startmoney` determines starting money.
 - **Engineer team ammunition:** Engineer-only whole-team reserve ammo is free and has a per-Engineer cooldown (60 seconds by default). `!ks ammo` and `!ammo` remain the entry points.
 - **Free Engineer structures:** friendly sentry servicing and dispenser deployment no longer cost money; their existing service/deployment cooldowns remain.
-- **Orbital VSAT:** recon sweeps and sniper/scout spot effects write to CS:S's `CCSPlayerResource.m_bPlayerSpotted` table through `cs_player_manager`. Enemy positions are revealed on the native radar for 10 seconds instead of being printed as names and distances in chat. Runtime radar visibility still needs validation.
-- **Rifle damage:** the Support Sniper damage bonus now applies to assault rifles and automatic sniper rifles; the AWP and Scout are excluded.
+- **VSAT contact markers:** team VSAT and individual recon marks now send a brief, team-only glow-sprite locator to enemy positions for 4 seconds. This is a first-person world-space marker approximation, not a true TF2 through-wall silhouette shader or a map/radar marker.
+- **Rifle damage:** SAS Support marksman bonuses apply to assault rifles, automatic sniper rifles, AWP and Scout rifles.
 - **Progression and bot AI:** kill progress, Support War Credits and automated bot reward use remain. Ordinary bots are still excluded from the fourth reinforcement reward to avoid recursive squad creation.
 
 ## v0.7.5 vehicle, asset, agent and sentry-stability pass
@@ -22,7 +22,7 @@ The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`, 
 - **Sentry model paths:** TF2 Level 3 sentry uses `sm_cssmw2_model_sentry`; the basic field turret now has its own `sm_cssmw2_model_turret` path. `!mw2_assetdiag` reports each local model path and its precache index.
 - **Hunter-Killer:** now launches an orange managed missile payload and applies damage at impact. A delayed visual-beam fallback keeps the strike functional if its missile model is missing.
 - **Demolition Strike:** target coordinates are snapped to ground, and Mixed Assault rocket/grenade spread is reduced to keep its 18 payloads closer to the selected target.
-- **APC insertion:** scans nearby spawn areas and scores full-size clearance, uses a wider chassis movement hull, wider steering/jump probes and lateral unsticking attempts. This is still scripted SourcePawn movement, not TF2 native NextBot navigation.
+- **APC insertion:** the APC is created 720 units above a clear spawn point and scripted down to the landing point before it starts moving. The visual stays at 85% scale while the path/collision hull is reduced to 68 × 52 × 52 units. Route navigation is still scripted SourcePawn steering, not TF2 native NextBot navigation; the new drop/hull behaviour requires live testing.
 - **Team balance:** `sm_cssmw2_disable_engine_autobalance 1` disables `mp_autoteambalance` and `mp_limitteams` while the plugin is active, then restores their previous values when it unloads.
 - **Agent selection:** living players can choose a different CS:S agent during buy time; the skin is queued for their next spawn/round. `kill` and `explode` are blocked during buy time, and the recurring doctrine popup is replaced by an agent-change hint.
 - **Strike ambience:** helicopter call-ins use CS:S `ambient/overhead/hel1.wav` / `hel2.wav`; Gunship/plane call-ins use `plane1.wav`, `plane2.wav` or `plane3.wav`.
@@ -34,13 +34,13 @@ The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`, 
 - Conventional kill progress, earned reward stock and unused War Machine shells now persist across deaths; Support War Credits also remain. Team role mapping and doctrine abilities remain.
 - Scout War Machine uses M1 to fire five explosive shells on a 0.65-second cooldown.
 - The TF2-inspired Level 3 sentry controller, hit-based servicing, Engineer dispenser, APC, Helicopter and Gunship systems remain.
-- Managed reinforcements keep their role visuals, 300 HP, doctrine selection and expiry behavior, but do not receive forced firearms or grenade loadouts.
+- Managed reinforcements keep their role visuals, 300 HP, doctrine selection and expiry behavior, with explicit loadouts. Alien Invasion creates four T-aligned CS:S bots (two SMG, two shotgun) dropped over the chosen area; they are not native HL2 Combine NPCs.
 
 The normal CS:S `B` key continues to open the native buy menu according to the client's own key binding. This plugin does not rebind it or provide a custom `!buy` shop.
 
 ## TF2 assets
 
-The supplied buildables archives contain the TF2 sentry/dispenser model files and VMT definitions, but not the referenced VTF textures. The model appearance therefore still needs the texture tree from the local TF2 installation. See `docs/TF2_ASSET_PORTING.md` for outstanding texture paths.
+The latest all-in-one buildables archive included MDL companions, 60 VMT definitions and 79 VTF textures. Its corrected local package places the files under the expected `models/buildables/` and `materials/models/buildables/` paths. HL2 Dropship, Combine soldier and explosive-barrel assets are separate optional local assets and are not included in that TF2 buildables package. See `docs/TF2_ASSET_PORTING.md`.
 
 No Valve-owned model, material, sound, particle or map binaries are committed here.
 
@@ -59,6 +59,7 @@ No Valve-owned model, material, sound, particle or map binaries are committed he
 - `docs/USER_TESTING_AND_ASSETS.md`
 - `CHANGELOG_v0.7.4-dev.md`
 - `CHANGELOG_v0.7.5-dev.md`
+- `CHANGELOG_v0.7.6-dev7.md`
 
 ## Compatibility boundaries
 
