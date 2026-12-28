@@ -49,21 +49,16 @@ Copy the archive's `buildables/` contents into `cstrike/models/buildables/`.
 
 The second archive includes 60 VMT material definitions under `buildables/`. Copy those into `cstrike/materials/models/buildables/`.
 
-### Missing texture files
+### Texture archive history and corrected package
 
-The VMT archive did **not** contain VTF texture images. The inspected sentry3 VMTs reference:
+The earlier standalone VMT archive did **not** contain VTF texture images, which initially left its material references unresolved. The later all-in-one RAR supplied by the user is different: it contains the model companions, all 60 VMT definitions and 79 VTF images. That archive was reorganized and adapted for CS:S:
 
-- `materials/models/buildables/sentry3/Sentry3.vtf`
-- `materials/models/buildables/sentry3/Sentry3_normal.vtf`
-- `materials/models/buildables/sentry3/Sentry3_blue.vtf`
-- `materials/models/buildables/sentry3/4rockets.vtf`
-- `materials/models/buildables/sentry1/Sentry1_lightwarp.vtf`
+- Material subfolders were moved beneath `materials/models/buildables/` to match the VMT references.
+- TF2-only cloak/building-invisibility proxies and unsupported material features were removed or simplified.
+- Missing external normal/lightwarp references were redirected to bundled equivalents.
+- A final reference pass resolved all 113 VTF references in the adapted VMT set.
 
-The dispenser VMTs also refer to VTF files such as `dispenser.vtf`, `dispenser_blue.vtf`, `dispenser_phongmask.vtf`, `dispenser_screen.vtf`, `dispenser_upgrades_animated.vtf`, `dispenser_upgrades_blue.vtf`, `dispenser_upgrades_red.vtf` and `dispenser_upgrades_selfillum.vtf` under `materials/models/buildables/dispenser/`.
-
-The plugin asset paths are relative to the CS:S game search path: model companions go under `models/buildables/`, and VMT/VTF files go under `materials/models/buildables/`. A local override folder should therefore contain `mw2_tf2_assets/models/buildables/` and `mw2_tf2_assets/materials/models/buildables/`. The VTFs must preserve the basenames referenced by each VMT. `!mw2_assetdiag` reports the key sentry model, VMT and VTF files.
-
-Do not upload the entire TF2 installation or commit Valve-owned binaries to GitHub. Keep game assets in the local CS:S content tree.
+The corrected local ZIP should be extracted so that `mw2_tf2_assets/models/buildables/` and `mw2_tf2_assets/materials/models/buildables/` sit under `cstrike/custom/`. Do not put it inside a second folder with the same name. Do not upload the entire TF2 installation or commit Valve-owned binaries to GitHub. Keep these assets in the local CS:S content tree.
 
 ## Skeleton NPC scope
 
@@ -99,3 +94,60 @@ The TF2 Skeleton source was audited as a reference, but playable Skeleton NPCs a
 - Keep both Level 3 and field sentry prop roots level; TF2 sentry visuals aim through `aim_pitch` / `aim_yaw` pose parameters, while non-TF2 fallback turrets rotate in yaw only.
 - Stop requesting the imported TF2 firing sequences (`fire`, `fire_empty`, `fire_rocket`) in CS:S. The stable idle pose remains, while bullet damage, tracers and sounds communicate firing.
 - Death no longer halves Conventional progress or clears unused War Machine shells. Reward stock and Support War Credits also remain; short-lived combat effects and per-life support grenade reserves still follow their existing death cleanup.
+
+
+## v0.7.6-dev7 vehicle, VSAT and class redesign
+
+### APC deployment and collision
+
+- APC deployment now chooses a clear landing point near the relevant team spawn, creates the visual 720 units above it and scripts a controlled descent before ground movement begins.
+- The APC visual remains at 85% model scale. The route-clearance and configured entity collision bounds are reduced to 68 × 52 × 52 units; this is separate from the model's Studio hitboxes used for damage registration.
+- This change is intended to reduce spawn clipping and obstacle trapping. It is not a navmesh/NextBot port: route following is still the project's SourcePawn controller and requires live testing on different maps.
+
+### VSAT presentation
+
+- Team VSAT and personal recon contact marks use team-filtered glow-sprite temp entities around enemy positions.
+- All VSAT contact marks now last four seconds. They do not write positions to the radar or place map markers.
+- This is a first-person world-space locator approximation, not a true TF2 through-wall player-outline shader; visibility and client filtering must be confirmed in game.
+
+### Reinforcement equipment and shield integration
+
+- Managed CS:S reinforcement bots now have class-specific weapon kits and $16,000 rather than relying on buy-AI decisions.
+- SEAL: M4A1/USP/HE; GSG-9: MP5/USP/flash; SAS: M3/USP/smoke; Elite Crew: M249/Deagle/HE; Arctic: AWP/Deagle/flash.
+- GIGN: the shield mod replaces `weapon_elite` by default. The plugin grants the configured shield weapon through `sm_cssmw2_gign_shield_weapon`; the external shield plugin and bot-use companion must also be installed and enabled. Its documented defaults use `weapon_elite` as the shield weapon. The project does not bundle that mod.
+- Alien Invasion uses ordinary CS:S bots with MP5 or M3 loadouts. These are not native HL2 Combine soldier NPCs.
+
+### Revised agent identities and Conventional rewards
+
+- CT mapping: SEAL (Urban), Pyro (GSG-9), SAS, GIGN.
+- SEAL Conventional: Assault APC, Precision Airstrike, Attack Helicopter, SEAL M4A1 team.
+- GIGN Conventional: Medical Field, Combat Stim, Team Overheal, GIGN Shield team.
+- SAS Conventional: Hunter-Killer area strike, High-Precision Strike, Level 3 sentry, SAS shotgun team.
+- Engineer's second Conventional reward is three seconds of invisibility. Phoenix Conventional has Tactical C4 Distribution, War Machine, CT primary-ammo blackout and the Antlion Guardian.
+- Pyro's direct-hit and fire-zone ignition durations were extended by approximately two seconds.
+- Existing Heavy/Arctic, Demoman/Guerilla and Pyro Conventional reward sets otherwise remain as described in the in-game help.
+
+### Revised Support tiers and area abilities
+
+- SAS Marksman Training/High Caliber affect assault rifles, automatic sniper rifles, AWP and Scout. Recon Tagging remains a contact mark but now follows the four-second VSAT lifetime. Tier 4 calls a helicopter to patrol and strafe the selected area for 90 seconds, with a 180-second cooldown.
+- Arctic Support adopts the former Demoknight tree: fire immunity plus full armor, 10% speed, then permanent +20% speed and 20% damage reduction while the doctrine remains selected; Alien Invasion is the tier-4 dropship call-in.
+- Guerilla Support adopts the former Heavy tree: full grenade inventory, larger/more damaging explosive shells, 150 HP plus body-shot-equivalent headshot protection without bonus armor, then a seven-barrel explosive dropship volley with a 180-second cooldown.
+- Engineer Support gains a free Sentry Beacon menu action at tier 1 (45-second cooldown); its other tiers remain.
+- Phoenix Support gains headshot immunity at tier 3 and a single mid-air extra jump at tier 4.
+
+### Optional Half-Life 2 visuals and platform limits
+
+The new optional asset cvars are:
+
+- `sm_cssmw2_model_dropship`
+- `sm_cssmw2_model_explosive_barrel`
+- `sm_cssmw2_model_combine_smg_soldier`
+- `sm_cssmw2_model_combine_shotgun_soldier`
+
+These paths default to conventional HL2 model locations but those assets are not part of the supplied TF2 buildables archive. Install the matching model, VVD, VTX, PHY (where provided) and material files on the server and clients. If models are missing, scripted troop/payload effects can still run with fallback visuals or without the aircraft prop.
+
+The Antlion Guardian and Zombie Swarm still depend on the optional NPCs-in-CS:S extension, which the current Windows x64 CS:S environment does not have. Raising the Antlion health to 1000 does not make that Linux-only NPC dependency available on Windows.
+
+### Validation boundary
+
+Dev7 source/config/doc updates are pushed but this section is not a claim of CI compile success or live gameplay success. APC landing/collision, VSAT marker visibility, weapon-kit AI usage, shield integration, dropship visuals, C4 distribution and multi-client effects all need a fresh compile and Windows x64 listen-server test.
