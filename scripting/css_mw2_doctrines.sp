@@ -892,7 +892,7 @@ void GetConventionalRewardDescription(int role, int slot, char[] buffer, int max
             {
                 case 0: strcopy(buffer, maxlen, "Scans nearby enemies and reports their positions to your team.");
                 case 1: strcopy(buffer, maxlen, "Gain a 10-second movement-speed surge.");
-                case 2: strcopy(buffer, maxlen, "Arms five manually fired explosive shells. Aim at a surface and use !warfire or bind a key to sm_warfire.");
+                case 2: strcopy(buffer, maxlen, "Arms five explosive shells. While armed, aim at a surface and hold primary fire (M1); it fires on a 0.65-second cooldown.");
             }
         }
         default:
@@ -1271,8 +1271,6 @@ public Action Cmd_Say(int client, int args)
     StripQuotes(message);
     TrimString(message);
 
-    if (StrEqual(message, "!warfire", false) || StrEqual(message, "/warfire", false))
-        return Cmd_WarFire(client, 0);
     if (StrEqual(message, "!help", false) || StrEqual(message, "/help", false)
         || StrEqual(message, "!mw2help", false) || StrEqual(message, "/mw2help", false)
         || StrEqual(message, "!kshelp", false) || StrEqual(message, "/kshelp", false))
@@ -1561,7 +1559,7 @@ void ShowHelpPage(int client, int page)
     Menu menu = new Menu(MenuHandler_Help);
     char title[160];
     if (page == 0)
-        Format(title, sizeof(title), "QUICK START & BINDS\nCommands | Page 1/%d", pageCount);
+        Format(title, sizeof(title), "QUICK START & COMMANDS\nCommands | Page 1/%d", pageCount);
     else
     {
         int role = (page - 1) / 2 + 1;
@@ -1575,22 +1573,19 @@ void ShowHelpPage(int client, int page)
 
     if (page == 0)
     {
-        menu.AddItem("INFO", "CLIENT CONSOLE BINDS | examples - choose your own keys", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind MOUSE4 sm_ks       | killstreaks OR Support perks", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind MOUSE5 sm_loadout  | role, doctrine, progress and stock", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind F6 sm_buy          | weapon market", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind F7 sm_ammo         | $350 ammunition resupply", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind F8 sm_warfire      | Scout War Machine after activation", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind F9 sm_sentryrearm  | Engineer sentry ammunition", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind F10 sm_kshelp      | this help guide", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "Run bind lines in your CS:S CLIENT console; the server cannot set keys for you.", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "!ks opens the menu for your doctrine: Conventional rewards or Support perks.", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "!ks 1-4 selects a Conventional reward or a Support tier; !perks is an alias.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "!ks - open the shared doctrine menu: Conventional rewards or Support perks.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "!ks 1-4 - use a Conventional reward or inspect/activate a Support tier.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "!ks ammo or !ammo - resupply all living teammates' primary/sidearm reserve ammo ($350).", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "!ks dispenser - Engineer: deploy your Level 3 dispenser (also listed in the !ks menu).", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "!buy - open the native CS:S buy HUD; normal buy-zone and buy-time rules still apply.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "Scout War Machine: while armed, aim and hold M1. Five explosive shells, 0.65-second cooldown.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "Allied Level 3 sentry: hit it with bullets or your knife to repair it and restore shells/rockets ($300).", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "!help or !kshelp - open this guide.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "!class detects your role from your current CS:S skin; !doctrine changes doctrine.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "!loadout shows your current role, doctrine, progress and reward stock.", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "Targeted streaks: choose A/B on detected de_ bombsites; other maps use your crosshair.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "Targeted killstreaks: choose A/B on detected de_ bombsites; other maps use your crosshair.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Dying halves current kill progress; earned reward stock and War Credits remain.", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "Market demand is local to this server; weapon prices react to previous-round purchases.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "Weapon demand and prices are local to this server and update from previous-round purchases.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Managed reinforcements last 180 seconds and survive round transitions; map changes clean them up.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Diagnostics: !mw2_botdiag | optional NPC extension: !mw2_npcdiag", ITEMDRAW_DISABLED);
     }
