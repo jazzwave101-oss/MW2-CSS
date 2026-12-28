@@ -48,4 +48,4 @@ These model assets are not part of the supplied TF2 buildables package. Missing 
 ## Platform limitations and validation
 - The Antlion Guardian and Zombie Swarm still depend on the NPCs-in-CS:S extension, which is Linux-only in the current project documentation and unavailable in the user's Windows x64 setup.
 - Giving C4 to every living Terrorist is implemented through CS:S `weapon_c4`; actual multi-carrier/multi-site planting remains subject to native CS:S bomb rules and needs live verification.
-- Source/config/docs are updated, but this changelog does not imply successful compilation or live testing. Test APC landing/collision, marker visibility, bot weapons, shield dependency, dropship, barrel payloads, C4 distribution, and both teams in the Windows x64 listen server.
+- GitHub Actions run #80 compiled this source with SourceMod 1.13.0.7481: 0 errors and 252 warnings. Compilation does not verify gameplay. Test APC landing/collision, marker visibility, bot weapons, shield dependency, dropship, barrel payloads, C4 distribution, and both teams in the Windows x64 listen server.
