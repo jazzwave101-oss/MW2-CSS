@@ -21,7 +21,7 @@ If it remains dead or joins the wrong team, send console/log output plus bot_quo
 
 ## 3. Verify the Level 3 sentry
 
-First test with the default CS:S/HL2 floor-turret model. Confirm target acquisition, idle sweeping, rotation, teammate safety, minigun cadence, rocket launch/impact, health and cleanup. Do not set the TF2 model convar until the TF2 assets are copied into the CS:S content tree.
+First test with the default CS:S/HL2 floor-turret model. Confirm target acquisition, idle sweeping, rotation, teammate safety, minigun cadence, rocket launch/impact, health and cleanup. Do not set the TF2 model convar until the TF2 assets are copied into the CS:S content tree. As an Engineer, use !sentryrearm within range and confirm $300 is deducted and 40 shells / 8 rockets are restored.
 
 ## 4. Supply TF2 visual assets
 
