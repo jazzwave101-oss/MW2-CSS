@@ -1,6 +1,6 @@
 # How to test v0.7.3 on the Windows x64 CS:S listen server
 
-GitHub Actions run #44 compiled v0.7.3-dev2 with SourceMod 1.13.0-git7481: 0 errors and 229 warnings. Runtime tests are still pending.
+GitHub Actions run #47 compiled v0.7.3-dev3 with SourceMod 1.13.0-git7481: 0 errors and 231 warnings. Runtime tests are still pending.
 
 ## 1. Native CS:S buy HUD and dynamic prices
 
@@ -21,7 +21,16 @@ GitHub Actions run #44 compiled v0.7.3-dev2 with SourceMod 1.13.0-git7481: 0 err
 5. Confirm the action does not charge cash if no reserve ammo can be supplied.
 6. In Support doctrine, verify the existing Engineer tier-3 Portable Supply still works separately on its cooldown.
 
-## 3. Scout War Machine M1 control
+## 3. Ordinary bot weapons, progression and killstreak AI
+
+1. Set up ordinary CS:S quota bots on both teams (not just MW2 reinforcement call-ins).
+2. Let them spawn and inspect a mix of CT and T bots. Each living bot should have a primary firearm, a team starter pistol or role sidearm, and its knife. No ordinary bot should be left with only a knife.
+3. Run `!mw2_botdiag`. The chat summary should show `missing primary=0`, `unmapped role=0` and `no doctrine=0`; the server console/log should contain a per-bot role, doctrine, primary/secondary entity, kill progress and Conventional stock snapshot.
+4. As a human player with Conventional doctrine, kill an ordinary opposing bot and run `!loadout`. Kill progress should increase by one. At the first configured threshold (3 kills by default), a reward should be added to stock. Repeat as Support and confirm War Credits increase.
+5. Let ordinary bots fight opposing players/bots. Their kills should award their own progression. Conventional bots should automatically activate an available reward after unlocking it; Support bots should use their role ability after reaching the relevant credit tier.
+6. Check the server console/log for `Bot <name> activated Conventional reward slot` or `Bot <name> activated Support ability`. The AI intentionally does not use slot 4, which creates another reinforcement squad.
+
+## 4. Scout War Machine M1 control
 
 1. Use a Conventional Scout and unlock/activate the War Machine reward (Scout slot 3).
 2. Aim at a visible ground surface and hold M1.
@@ -29,7 +38,7 @@ GitHub Actions run #44 compiled v0.7.3-dev2 with SourceMod 1.13.0-git7481: 0 err
 4. Confirm ordinary primary fire is suppressed while the War Machine has ammunition, and resumes when all shells are spent.
 5. Test releasing M1, aiming at sky/invalid points, death and respawn.
 
-## 4. TF2 Level 3 sentry model and service
+## 5. TF2 Level 3 sentry model and service
 
 1. Copy the extracted `models/buildables/` files to `cstrike/models/buildables/`.
 2. Copy the supplied VMT files to `cstrike/materials/models/buildables/`.
@@ -40,7 +49,7 @@ GitHub Actions run #44 compiled v0.7.3-dev2 with SourceMod 1.13.0-git7481: 0 err
 
 The supplied model archive includes `sentry3.mdl`, `.vvd`, `.dx90.vtx` and `.phy` companions, and `sentry3_rockets.mdl` with its companions. The model's compiled data contains `idle_off`, `fire`, `fire_rocket` sequences and `aim_pitch` / `aim_yaw` pose parameters. The controller now requests those sequences and sets those pose parameters. Live testing is still required to confirm the CS:S prop animation path behaves correctly.
 
-## 5. Engineer dispenser
+## 6. Engineer dispenser
 
 1. Use an Engineer and open `!ks`.
 2. Select `Deploy LEVEL 3 DISPENSER`. It costs $1,200 and has a 45-second deployment cooldown; an Engineer can have only one active dispenser at a time.
@@ -48,7 +57,7 @@ The supplied model archive includes `sentry3.mdl`, `.vvd`, `.dx90.vtx` and `.phy
 4. Stand near the dispenser with damaged health, low armor and a purchased weapon. Confirm it restores 8 HP/sec, 4 armor/sec and reserve ammo once per second to living teammates within 320 units.
 5. Verify teammate-only support, 300 HP, 180-second lifetime and enemy bullet destruction.
 
-## 6. Skin/loadout and help regression tests
+## 7. Skin/loadout and help regression tests
 
 - Confirm default primary weapons and grenades are stripped after role detection, including before doctrine selection.
 - Confirm the native CT USP / T Glock starter pistol remains usable and does not trigger the market's unpurchased-weapon guard.
@@ -58,7 +67,7 @@ The supplied model archive includes `sentry3.mdl`, `.vvd`, `.dx90.vtx` and `.phy
 - `!help` should show command actions, not keybind suggestions. `!kshelp` remains a help alias.
 - `!ks 1-4` should continue selecting Conventional rewards or Support tiers.
 
-## 7. TF2 buildables assets supplied so far
+## 8. TF2 buildables assets supplied so far
 
 The two uploaded RARs are complementary:
 
@@ -77,6 +86,6 @@ The dispenser VMTs also refer to base, blue, phong-mask, screen and upgrade text
 
 Do not upload the entire TF2 installation or commit Valve-owned binaries to GitHub. Keep these assets local to the test server.
 
-## 8. Existing scripted vehicle support
+## 9. Existing scripted vehicle support
 
 The APC, Helicopter and Gunship call-ins are existing scripted managed assets. They can be reskinned separately; no Skeleton NPC implementation is required for this vehicle-support path.
