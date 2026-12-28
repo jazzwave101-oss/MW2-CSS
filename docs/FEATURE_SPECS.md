@@ -1,6 +1,6 @@
 # Feature specifications and implementation status
 
-Status labels: **Built** means code is present and compiles; **Live-tested** means it has been exercised in the target CS:S server. The v0.7.2 command/help/loadout changes are awaiting CI and in-game verification.
+Status labels: **Built** means code is present and compiles; **Live-tested** means it has been exercised in the target CS:S server. The v0.7.2 command/help/loadout changes passed CI with 0 errors and 220 warnings; in-game verification is pending.
 
 ## Native buy HUD and dynamic weapon economy — built
 
