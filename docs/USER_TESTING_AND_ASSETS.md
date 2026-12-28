@@ -1,61 +1,78 @@
-# How to help test and extend v0.7.2
+# How to test v0.7.3 on the Windows x64 CS:S listen server
 
-The v0.7.1 base and v0.7.2 command/help/loadout changes are compile-verified. GitHub Actions run #27 passed with 0 errors and 220 warnings; runtime evidence from the actual Windows x64 CS:S listen server is still pending.
+The previous v0.7.2 source passed SourcePawn CI (SourceMod 1.13.0-git7481, 0 errors / 220 warnings). The v0.7.3 gameplay edits are awaiting their own CI compile and runtime tests.
 
-## 1. Verify the native buy HUD
+## 1. Native CS:S buy HUD and dynamic prices
 
-1. Back up css_mw2_doctrines.smx, cfg/sourcemod/css_mw2_doctrines.cfg and addons/sourcemod/data/cssmw2_market.kv (if present).
-2. Install the current branch build and config.
-3. Start a new map, join a buy zone and open the normal CS:S buy menu.
-4. Check the prices displayed for an M4A1, AWP, pistol and grenade.
-5. Buy one item, finish the round and check its price at the next round.
-6. Change map and check whether the market table persists.
+1. Back up `addons/sourcemod/plugins/css_mw2_doctrines.smx`, `cfg/sourcemod/css_mw2_doctrines.cfg` and `addons/sourcemod/data/cssmw2_market.kv` if it exists.
+2. Install the v0.7.3 plugin/config.
+3. Join a buy zone during buy time and use `!buy` or the normal CS:S buy key.
+4. Check the price labels for an M4A1, AWP, pistol and grenade. Buy one item and verify the cash deduction.
+5. Finish the round and check whether the locally adjusted prices change for the next round. Change map and verify the data file persists.
 
-Please send a screenshot of the buy menu, the cash balance before/after a purchase, the data/cssmw2_market.kv file after a round or two, and any SourceMod error-log entries. The custom !buy menu should show the same price table.
+`!buy` delegates to the native CS:S `buymenu`; the plugin no longer draws a custom shop menu. The price integration is separate from the menu-opening command. A custom `.res` is not expected to be required just to open the stock buy HUD. If the native HUD opens but its displayed prices remain unchanged, send a screenshot and the relevant buy-menu resource file(s) so the VGUI display path can be checked.
 
-## 2. Verify live-round reinforcements
+## 2. Shared doctrine menu and team ammo
 
-During an active round, call a reinforcement reward. Confirm that the bot joins the intended team, spawns before the round ends, receives its role/doctrine and purchased weapons once, fights during the live round, remains for its three-minute lifetime and survives a round transition.
+1. Select a normal CS:S skin and choose Conventional or Support.
+2. Use `!ks`. Both doctrine versions should include a `TEAM AMMO RESUPPLY` option.
+3. Select it while alive with teammates who have purchased guns. It should top up reserve ammo for every living teammate on your team and charge the activator $350 once.
+4. Test the legacy `!ammo` command; it should invoke the same team-wide resupply.
+5. Confirm the action does not charge cash if no reserve ammo can be supplied.
 
-If it remains dead or joins the wrong team, send console/log output plus bot_quota, bot_quota_mode and team-balance settings.
+## 3. Scout War Machine M1 control
 
-## 3. Verify the unified command menu and weapon stripping
+1. Use a Conventional Scout and unlock/activate the War Machine reward (Scout slot 3).
+2. Aim at a visible ground surface and hold M1.
+3. Confirm five explosive shells fire, with approximately 0.65 seconds between shots.
+4. Confirm ordinary primary fire is suppressed while the War Machine has ammunition, and resumes when all shells are spent.
+5. Test releasing M1, aiming at sky/invalid points, death and respawn.
 
-1. Join with a standard CS:S skin and use `!class` if automatic role detection does not run.
-2. Before choosing a doctrine, confirm that the default primary, sidearm and grenades have been stripped. The standard knife and objective C4 remain utility exceptions.
-3. Choose Conventional, then use `!ks`: it should open the Conventional reward menu. `!ks 1` through `!ks 4` should select the corresponding stocked reward.
-4. Choose Support, then use `!ks`: it should open the Support perk menu. `!perks` should open the same menu; `!ks 1` through `!ks 4` should show/activate the corresponding unlocked tier.
-5. Change to another standard player skin and use `!class`; the role should reset, stock weapons should be removed, and the doctrine should be selected again.
-6. Open `!help` and confirm the bind examples are the first page. Enter the bind lines in the **client console**, not the server console. They are examples and can be changed to keys you prefer.
+## 4. TF2 Level 3 sentry model and service
 
-Suggested bindings shown by `!help`:
-- `bind "MOUSE4" "sm_ks"`
-- `bind "MOUSE5" "sm_loadout"`
-- `bind "F6" "sm_buy"`
-- `bind "F7" "sm_ammo"`
-- `bind "F8" "sm_warfire"`
-- `bind "F9" "sm_sentryrearm"`
-- `bind "F10" "sm_kshelp"`
+1. Copy the extracted `models/buildables/` files to `cstrike/models/buildables/`.
+2. Copy the supplied VMT files to `cstrike/materials/models/buildables/`.
+3. Start a fresh map. The plugin selects `models/buildables/sentry3.mdl` when present; otherwise it falls back to the HL2 floor turret.
+4. Deploy a Level 3 sentry. Check base orientation, turret aim pitch/yaw, idle search, `fire` animation, `fire_rocket` animation, target filtering, health and expiry.
+5. Hit the allied sentry with bullets and with your knife. Each accepted service hit should restore up to 40 shells, 8 rockets and 45 HP (capped at 216) for $300, with a short service cooldown.
+6. Ask an enemy to shoot the sentry and verify that enemy damage still destroys it.
 
-## 3. Verify the Level 3 sentry
+The supplied model archive includes `sentry3.mdl`, `.vvd`, `.dx90.vtx` and `.phy` companions, and `sentry3_rockets.mdl` with its companions. The model's compiled data contains `idle_off`, `fire`, `fire_rocket` sequences and `aim_pitch` / `aim_yaw` pose parameters. The controller now requests those sequences and sets those pose parameters. Live testing is still required to confirm the CS:S prop animation path behaves correctly.
 
-First test with the default CS:S/HL2 floor-turret model. Confirm target acquisition, idle sweeping, rotation, teammate safety, minigun cadence, rocket launch/impact, health and cleanup. Do not set the TF2 model convar until the TF2 assets are copied into the CS:S content tree. As an Engineer, use !sentryrearm within range and confirm $300 is deducted and 40 shells / 8 rockets are restored.
+## 5. Engineer dispenser
 
-## 5. Supply the TF2 Level 3 sentry visual
+1. Use an Engineer and open `!ks`.
+2. Select `Deploy LEVEL 3 DISPENSER`. It costs $1,200 and has a 45-second deployment cooldown; an Engineer can have only one active dispenser at a time.
+3. Aim at visible floor geometry before selecting the menu entry.
+4. Stand near the dispenser with damaged health, low armor and a purchased weapon. Confirm it restores 8 HP/sec, 4 armor/sec and reserve ammo once per second to living teammates within 320 units.
+5. Verify teammate-only support, 300 HP, 180-second lifetime and enemy bullet destruction.
 
-The current sentry controller still defaults to the CS:S/HL2 floor turret. The plugin does **not** contain the TF2 `sentry3.mdl` or its materials. From your local TF2 installation's `tf` directory, upload a ZIP containing:
+## 6. Skin/loadout and help regression tests
 
-- `models/buildables/sentry3.mdl`
-- All matching `sentry3.*` companion files: `.vvd`, `.dx80.vtx`, `.dx90.vtx`, `.sw.vtx`, and any `.phy` or `.ani` files present.
-- `models/buildables/sentry3_rockets.*` companion files if present.
-- The full `materials/models/buildables/` directory (VMT material definitions and VTF textures).
+- Confirm default primary, sidearm and grenade slots are stripped after role detection, including before doctrine selection.
+- Change to another standard player skin and use `!class`; old firearms/grenades should be removed and doctrine selection should reset.
+- `!help` should show command actions, not keybind suggestions. `!kshelp` remains a help alias.
+- `!ks 1-4` should continue selecting Conventional rewards or Support tiers.
 
-Do not upload the full TF2 installation or commit Valve-owned binaries to GitHub. The compiled model contains its sequence/animation metadata; any external animation companion files must be included too. After inspection, the model can be enabled locally with `sm_cssmw2_model_sentry "models/buildables/sentry3.mdl"`. Its turret-head pose parameters and muzzle/rocket attachments still need explicit CS:S controller wiring; simply changing the model path does not automatically reproduce TF2 animation behavior.
+## 7. TF2 buildables assets supplied so far
 
-The existing APC, Helicopter and Gunship call-ins are already scripted managed assets. We can keep those systems and reskin their configured model paths separately; there is no need to add Skeleton NPCs for this.
+The two uploaded RARs are complementary:
 
-## 6. Optional global market
+- Model RAR: `sentry3.mdl`, `sentry3.vvd`, `sentry3.dx90.vtx`, `sentry3.phy`, `sentry3_rockets.*`, `dispenser_lvl3.*`, plus other buildable models.
+- Material RAR: 60 VMT definitions.
 
+**Outstanding: VTF texture images.** The material RAR contains VMT definitions but no `.vtf` textures. The sentry3 VMTs refer to at least:
 
+- `materials/models/buildables/sentry3/Sentry3.vtf`
+- `materials/models/buildables/sentry3/Sentry3_normal.vtf`
+- `materials/models/buildables/sentry3/Sentry3_blue.vtf`
+- `materials/models/buildables/sentry3/4rockets.vtf`
+- `materials/models/buildables/sentry1/Sentry1_lightwarp.vtf`
 
-The local market can operate entirely offline. A true cross-server market needs multiple participating servers and a separate aggregation endpoint that accepts anonymous weapon counters and serves a shared price table. Never put a private API token into public plugin config or GitHub.
+The dispenser VMTs also refer to base, blue, phong-mask, screen and upgrade textures under `materials/models/buildables/dispenser/`. Please supply the `materials/models/buildables/` VTF tree from your TF2 installation (at minimum the sentry3 and dispenser texture files above). The current archives already cover the model/companion and VMT portions; there is no need to re-upload those.
+
+Do not upload the entire TF2 installation or commit Valve-owned binaries to GitHub. Keep these assets local to the test server.
+
+## 8. Existing scripted vehicle support
+
+The APC, Helicopter and Gunship call-ins are existing scripted managed assets. They can be reskinned separately; no Skeleton NPC implementation is required for this vehicle-support path.
