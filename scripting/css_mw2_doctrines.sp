@@ -433,7 +433,7 @@ public void OnPluginStart()
     g_cvStrikeDamage = CreateConVar("sm_cssmw2_strike_damage", "68.0", "Default killstreak strike damage at the center.", FCVAR_NONE, true, 1.0, true, 500.0);
     g_cvTargetRange = CreateConVar("sm_cssmw2_target_range", "2200.0", "Maximum crosshair deployment distance on non-bomb maps.", FCVAR_NONE, true, 128.0, true, MAX_STRIKE_RANGE);
     g_cvScoutSpeed = CreateConVar("sm_cssmw2_scout_speed", "1.30", "SMG Scout movement multiplier while holding an SMG.", FCVAR_NONE, true, 1.0, true, 1.6);
-    g_cvLoadoutDelay = CreateConVar("sm_cssmw2_loadout_delay", "1.00", "Seconds to wait after player_spawn before doctrine loadout overwrites CSS:DM equipment.", FCVAR_NONE, true, 0.1, true, 3.0);
+    g_cvLoadoutDelay = CreateConVar("sm_cssmw2_loadout_delay", "1.00", "Seconds to wait after player_spawn before role and market state are applied.", FCVAR_NONE, true, 0.1, true, 3.0);
     g_cvHeavyBlastRadius = CreateConVar("sm_cssmw2_heavy_blast_radius", "112.0", "Fat Scout explosive shotgun blast radius.", FCVAR_NONE, true, 16.0, true, 500.0);
     g_cvHeavyBlastDamage = CreateConVar("sm_cssmw2_heavy_blast_damage", "22.0", "Fat Scout explosive shotgun splash damage.", FCVAR_NONE, true, 1.0, true, 150.0);
     g_cvTrolldierGrenades = CreateConVar("sm_cssmw2_trolldier_he_grenades", "4", "HE grenades granted per Trolldier life.", FCVAR_NONE, true, 1.0, true, 8.0);
