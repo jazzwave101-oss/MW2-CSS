@@ -437,8 +437,8 @@ public void OnPluginStart()
     g_cvBotQuotaMode = FindConVar("bot_quota_mode");
     g_cvBotQuota = FindConVar("bot_quota");
 
-    AutoExecConfig(true, "css_mw2_doctrines");
     Market_OnPluginStart();
+    AutoExecConfig(true, "css_mw2_doctrines");
 
     RegConsoleCmd("sm_class", Cmd_Class, "Show the doctrine role mapped to your current CS:S player skin.");
     RegConsoleCmd("sm_doctrine", Cmd_Doctrine, "Choose Conventional or Support doctrine.");
