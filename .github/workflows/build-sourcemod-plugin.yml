@@ -1,0 +1,56 @@
+name: Compile MW2 Doctrines SourcePawn
+
+on:
+  push:
+    paths:
+      - "scripting/**"
+      - "cfg/**"
+      - "configs/**"
+      - ".github/workflows/build-sourcemod-plugin.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile-css-plugin:
+    runs-on: windows-2022
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download matching SourceMod 1.13 compiler
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'sourcemod-1.13.0-git7481-windows.zip'
+          $root = Join-Path $env:RUNNER_TEMP 'sourcemod-7481'
+          Invoke-WebRequest -Uri 'https://sm.alliedmods.net/smdrop/1.13/sourcemod-1.13.0-git7481-windows.zip' -OutFile $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath $root -Force
+          $compiler = Join-Path $root 'addons/sourcemod/scripting/spcomp.exe'
+          $include = Join-Path $root 'addons/sourcemod/scripting/include'
+          if (-not (Test-Path $compiler)) { throw "spcomp.exe missing from SourceMod archive: $compiler" }
+          if (-not (Test-Path $include)) { throw "SourceMod include directory missing: $include" }
+          "SPCOMP=$compiler" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "SM_INCLUDE=$include" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Compile CS:S MW2 Doctrines
+        shell: pwsh
+        run: |
+          $source = 'scripting/css_mw2_doctrines.sp'
+          $outputDir = 'build'
+          $output = Join-Path $outputDir 'css_mw2_doctrines.smx'
+          New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
+          & $env:SPCOMP $source "-i$env:SM_INCLUDE" "-o$output"
+          if ($LASTEXITCODE -ne 0) { throw "SourcePawn compilation failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path $output)) { throw "Compiler reported success but no output was created: $output" }
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### SourcePawn compile passed (SourceMod 1.13.0-git7481)"
+
+      - name: Upload compiled plugin
+        uses: actions/upload-artifact@v6
+        with:
+          name: css-mw2-doctrines-smx
+          path: build/css_mw2_doctrines.smx
+          if-no-files-found: error
+          retention-days: 30
