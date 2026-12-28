@@ -4500,6 +4500,10 @@ public Action Timer_ManagedAssets(Handle timer)
             else if (now >= g_fManagedAssetNextAttack[entity])
                 FireAPCTurret(entity, g_vManagedAssetTarget[entity], now);
         }
+        else if (type == Asset_Dispenser)
+        {
+            TickEngineerDispenser(entity, now);
+        }
         else if (type == Asset_Chopper || type == Asset_Gunship)
         {
             TickAircraft(entity, now);
@@ -4785,6 +4789,111 @@ bool StartStationaryAPCSentry(int owner, const float target[3], bool level3)
 
     g_fManagedAssetNextThink[sentry] = GetGameTime();
     return true;
+}
+
+bool DeployEngineerDispenser(int client)
+{
+    if (!IsValidClient(client, true) || GetClientRole(client) != Role_Engineer)
+    {
+        if (IsValidClient(client))
+            PrintToChat(client, "\x04[MW2 Dispenser]\x01 Only the Engineer can deploy a dispenser.");
+        return false;
+    }
+    if (g_iDispenserModelIndex <= 0)
+    {
+        PrintToChat(client, "\x04[MW2 Dispenser]\x01 TF2 dispenser model is missing. Install models/buildables/dispenser_lvl3.mdl and its companions.");
+        return false;
+    }
+
+    float now = GetGameTime();
+    if (now < g_fNextDispenserDeploy[client])
+    {
+        PrintToChat(client, "\x04[MW2 Dispenser]\x01 Deployment cooldown: %.1f seconds.",
+            g_fNextDispenserDeploy[client] - now);
+        return false;
+    }
+
+    int ownerUserId = GetClientUserId(client);
+    for (int entity = MaxClients + 1; entity < MW2_MAX_ASSET_ENTS; entity++)
+    {
+        if (g_bManagedAsset[entity] && g_iManagedAssetType[entity] == Asset_Dispenser
+            && g_iManagedAssetOwnerUserId[entity] == ownerUserId && IsValidEntity(entity))
+        {
+            PrintToChat(client, "\x04[MW2 Dispenser]\x01 You already have a deployed dispenser. It must expire or be destroyed before placing another.");
+            return false;
+        }
+    }
+
+    int cost = g_cvDispenserDeployCost.IntValue;
+    Market_InitializeClient(client);
+    int cash = Market_GetCash(client);
+    if (cash < cost)
+    {
+        PrintToChat(client, "\x04[MW2 Dispenser]\x01 Deployment costs $%d; your balance is $%d.", cost, cash);
+        return false;
+    }
+
+    float origin[3], angles[3];
+    if (!GetCrosshairGroundPoint(client, origin))
+    {
+        PrintToChat(client, "\x04[MW2 Dispenser]\x01 Aim at a visible floor surface within range to place the dispenser.");
+        return false;
+    }
+    origin[2] += 5.0;
+    GetClientAbsAngles(client, angles);
+
+    int dispenser = CreateManagedModelAsset(g_sDispenserModel, Asset_Dispenser, ownerUserId,
+        GetClientTeam(client), origin, angles, g_cvDispenserHealth.FloatValue,
+        g_cvDispenserLifetime.FloatValue);
+    if (dispenser <= MaxClients || dispenser >= MW2_MAX_ASSET_ENTS || !IsValidEntity(dispenser))
+    {
+        PrintToChat(client, "\x04[MW2 Dispenser]\x01 Dispenser creation failed. Check the model and material files.");
+        return false;
+    }
+
+    if (HasEntProp(dispenser, Prop_Send, "m_nSkin"))
+        SetEntProp(dispenser, Prop_Send, "m_nSkin", (GetClientTeam(client) == TEAM_CT) ? 1 : 0);
+    g_fManagedAssetNextAttack[dispenser] = now + g_cvDispenserAmmoInterval.FloatValue;
+    Market_SetCash(client, cash - cost);
+    g_fNextDispenserDeploy[client] = now + g_cvDispenserCooldown.FloatValue;
+
+    PrintToChatAll("\x04[MW2]\\x03 %N\x01 deployed an Engineer DISPENSER! Nearby teammates receive health, armor and reserve-ammo supplies.", client);
+    return true;
+}
+
+void TickEngineerDispenser(int entity, float now)
+{
+    if (now < g_fManagedAssetNextAttack[entity])
+        return;
+    g_fManagedAssetNextAttack[entity] = now + g_cvDispenserAmmoInterval.FloatValue;
+
+    float origin[3];
+    GetEntPropVector(entity, Prop_Data, "m_vecOrigin", origin);
+    int team = g_iManagedAssetTeam[entity];
+    int heal = g_cvDispenserHealPerTick.IntValue;
+    int armor = g_cvDispenserArmorPerTick.IntValue;
+    float radius = g_cvDispenserRadius.FloatValue;
+
+    for (int ally = 1; ally <= MaxClients; ally++)
+    {
+        if (!IsValidClient(ally, true) || GetClientTeam(ally) != team)
+            continue;
+
+        float allyOrigin[3];
+        GetClientAbsOrigin(ally, allyOrigin);
+        if (GetVectorDistance(origin, allyOrigin) > radius)
+            continue;
+
+        if (heal > 0)
+            SetEntityHealth(ally, MinInt(GetClientHealth(ally) + heal, 150));
+        if (armor > 0 && HasEntProp(ally, Prop_Send, "m_ArmorValue"))
+        {
+            int currentArmor = GetEntProp(ally, Prop_Send, "m_ArmorValue");
+            if (currentArmor < 100)
+                SetArmorValue(ally, MinInt(currentArmor + armor, 100));
+        }
+        Market_GiveDispenserAmmo(ally);
+    }
 }
 
 bool FindRecallLandingSpot(int client, const float base[3], int ordinal, float result[3])
