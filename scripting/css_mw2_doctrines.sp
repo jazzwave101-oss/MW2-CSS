@@ -1512,13 +1512,13 @@ void ShowHelpPage(int client, int page)
     if (page == 0)
     {
         menu.AddItem("INFO", "CLIENT CONSOLE BINDS | examples - choose your own keys", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind "MOUSE4" "sm_ks"       | killstreaks OR Support perks", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind "MOUSE5" "sm_loadout"  | role, doctrine, progress and stock", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind "F6" "sm_buy"          | weapon market", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind "F7" "sm_ammo"         | $350 ammunition resupply", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind "F8" "sm_warfire"      | Scout War Machine after activation", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind "F9" "sm_sentryrearm"  | Engineer sentry ammunition", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind "F10" "sm_kshelp"      | this help guide", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind MOUSE4 sm_ks       | killstreaks OR Support perks", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind MOUSE5 sm_loadout  | role, doctrine, progress and stock", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind F6 sm_buy          | weapon market", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind F7 sm_ammo         | $350 ammunition resupply", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind F8 sm_warfire      | Scout War Machine after activation", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind F9 sm_sentryrearm  | Engineer sentry ammunition", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind F10 sm_kshelp      | this help guide", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Run bind lines in your CS:S CLIENT console; the server cannot set keys for you.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "!ks opens the menu for your doctrine: Conventional rewards or Support perks.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "!ks 1-4 selects a Conventional reward or a Support tier; !perks is an alias.", ITEMDRAW_DISABLED);
