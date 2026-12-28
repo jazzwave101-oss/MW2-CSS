@@ -224,6 +224,7 @@ ConVar g_cvReinforcementReserveSlots;
 ConVar g_cvReinforcementDifficulty;
 ConVar g_cvReinforcementLiveSpawn;
 ConVar g_cvBotSupportChance;
+ConVar g_cvGIGNShieldWeapon;
 ConVar g_cvHL2NPCEnabled;
 ConVar g_cvHL2NPCMaxActive;
 ConVar g_cvHL2NPCLifetime;
@@ -495,6 +496,7 @@ public void OnPluginStart()
     g_cvReinforcementDifficulty = CreateConVar("sm_cssmw2_reinforcement_difficulty", "2", "CS:S bot skill: 0 easy, 1 normal, 2 hard, 3 expert.", FCVAR_NONE, true, 0.0, true, 3.0);
     g_cvReinforcementLiveSpawn = CreateConVar("sm_cssmw2_reinforcement_live_spawn", "1", "Force newly called reinforcement bots to spawn immediately during an active round.", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvBotSupportChance = CreateConVar("sm_cssmw2_bot_support_chance", "50", "Percent chance that each MW2 reinforcement bot selects Support doctrine instead of Conventional.", FCVAR_NONE, true, 0.0, true, 100.0);
+    g_cvGIGNShieldWeapon = CreateConVar("sm_cssmw2_gign_shield_weapon", "weapon_elite", "Weapon entity classname supplied to GIGN reinforcements by the external shield mod; change to that mod's exact class if different.");
     g_cvHL2NPCEnabled = CreateConVar("sm_cssmw2_hl2npc_enabled", "0", "Enable real HL2 NPC reinforcements only after a compatible NPCs-in-CS:S extension is installed (Linux only).", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvHL2NPCMaxActive = CreateConVar("sm_cssmw2_hl2npc_max_active", "24", "Maximum simultaneously managed HL2 NPCs (15 zombies + one Antlion Guard by default).", FCVAR_NONE, true, 1.0, true, 64.0);
     g_cvHL2NPCLifetime = CreateConVar("sm_cssmw2_hl2npc_lifetime", "180.0", "HL2 NPC lifetime in seconds; 0 means no timed expiry. NPCs persist across round transitions.", FCVAR_NONE, true, 0.0, true, 900.0);
@@ -2822,6 +2824,11 @@ public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
         g_fDamageBoostUntil[client] = 0.0;
         g_fSpeedBuffUntil[client] = 0.0;
         g_fScoutRageUntil[client] = 0.0;
+        g_fInvisibilityUntil[client] = 0.0;
+        SetEntityRenderMode(client, RENDER_NORMAL);
+        SetEntityRenderColor(client, 255, 255, 255, 255);
+        g_bScoutDoubleJumpUsed[client] = false;
+        g_bScoutJumpHeld[client] = false;
         SetClientMoveMultiplier(client, 1.0);
         PrintToChat(client, "\x04[MW2]\x01 Your team changed; select a standard skin for that team, then use !class.");
     }
@@ -6767,8 +6774,105 @@ public Action Timer_ApplyManagedBotLoadout(Handle timer, any userId)
         SetEntityModel(bot, roleModel);
 
     SetManagedBotHealth(bot, 300);
+    EquipManagedReinforcementLoadout(bot);
     ApplySpawnPassives(bot);
     return Plugin_Stop;
+}
+
+void GiveManagedBotWeapon(int bot, const char[] classname)
+{
+    if (classname[0] == '\0')
+        return;
+    int weapon = GivePlayerItem(bot, classname);
+    if (weapon > MaxClients && IsValidEntity(weapon))
+        EquipPlayerWeapon(bot, weapon);
+    else
+        LogError("[CSS-MW2] Could not give reinforcement %N item %s; check that the weapon/plugin is installed.", bot, classname);
+}
+
+void EquipManagedReinforcementLoadout(int bot)
+{
+    if (!IsValidClient(bot, true) || !g_bManagedBot[bot])
+        return;
+
+    // Remove the default CS:S pistol and any loadout leftovers before issuing the
+    // role-specific kit. Keep the knife and the bot's native AI behaviour.
+    for (int slot = 0; slot <= 1; slot++)
+    {
+        int oldWeapon = GetPlayerWeaponSlot(bot, slot);
+        if (oldWeapon > MaxClients && IsValidEntity(oldWeapon))
+        {
+            RemovePlayerItem(bot, oldWeapon);
+            RemoveEntity(oldWeapon);
+        }
+    }
+    int oldGrenade = GetPlayerWeaponSlot(bot, 3);
+    if (oldGrenade > MaxClients && IsValidEntity(oldGrenade))
+    {
+        RemovePlayerItem(bot, oldGrenade);
+        RemoveEntity(oldGrenade);
+    }
+
+    if (HasEntProp(bot, Prop_Send, "m_iAccount"))
+        SetEntProp(bot, Prop_Send, "m_iAccount", 16000);
+
+    char shieldWeapon[64];
+    switch (g_iManagedBotKind[bot])
+    {
+        case Reinforce_SEALS_M4A1:
+        {
+            GiveManagedBotWeapon(bot, "weapon_m4a1");
+            GiveManagedBotWeapon(bot, "weapon_usp");
+            GiveManagedBotWeapon(bot, "weapon_hegrenade");
+        }
+        case Reinforce_GIGN_Shield:
+        {
+            g_cvGIGNShieldWeapon.GetString(shieldWeapon, sizeof(shieldWeapon));
+            GiveManagedBotWeapon(bot, shieldWeapon);
+            GiveManagedBotWeapon(bot, "weapon_usp");
+            GiveManagedBotWeapon(bot, "weapon_flashbang");
+        }
+        case Reinforce_GSG9_MP5:
+        {
+            GiveManagedBotWeapon(bot, "weapon_mp5navy");
+            GiveManagedBotWeapon(bot, "weapon_usp");
+            GiveManagedBotWeapon(bot, "weapon_flashbang");
+        }
+        case Reinforce_SAS_Shotgun:
+        {
+            GiveManagedBotWeapon(bot, "weapon_m3");
+            GiveManagedBotWeapon(bot, "weapon_usp");
+            GiveManagedBotWeapon(bot, "weapon_smokegrenade");
+        }
+        case Reinforce_EliteCrew_M249:
+        {
+            GiveManagedBotWeapon(bot, "weapon_m249");
+            GiveManagedBotWeapon(bot, "weapon_deagle");
+            GiveManagedBotWeapon(bot, "weapon_hegrenade");
+        }
+        case Reinforce_Arctic_AWP:
+        {
+            GiveManagedBotWeapon(bot, "weapon_awp");
+            GiveManagedBotWeapon(bot, "weapon_deagle");
+            GiveManagedBotWeapon(bot, "weapon_flashbang");
+        }
+        case Reinforce_Combine_SMG:
+        {
+            GiveManagedBotWeapon(bot, "weapon_mp5navy");
+            GiveManagedBotWeapon(bot, "weapon_usp");
+        }
+        case Reinforce_Combine_Shotgun:
+        {
+            GiveManagedBotWeapon(bot, "weapon_m3");
+            GiveManagedBotWeapon(bot, "weapon_usp");
+        }
+        default:
+        {
+            LogError("[CSS-MW2] Reinforcement %N has no mapped weapon kit (kind %d).", bot, g_iManagedBotKind[bot]);
+            GiveManagedBotWeapon(bot, "weapon_m4a1");
+            GiveManagedBotWeapon(bot, "weapon_usp");
+        }
+    }
 }
 
 void SetManagedBotHealth(int bot, int health)
