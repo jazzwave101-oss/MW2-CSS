@@ -2360,9 +2360,9 @@ public Action Timer_ApplyLoadout(Handle timer, any userId)
         {
             int team = GetClientTeam(client);
             if (team == TEAM_CT)
-                g_iRole[client] = GetRandomInt(Role_Soldier, Role_Medic);
+                g_iRole[client] = GetRandomInt(view_as<int>(Role_Soldier), view_as<int>(Role_Medic));
             else if (team == TEAM_T)
-                g_iRole[client] = GetRandomInt(Role_Heavy, Role_Scout);
+                g_iRole[client] = GetRandomInt(view_as<int>(Role_Heavy), view_as<int>(Role_Scout));
             else
                 return Plugin_Stop;
 
@@ -5770,11 +5770,11 @@ public Action Timer_ReinforcementManager(Handle timer)
             || !IsPlayerAlive(bot))
             continue;
 
-        int role = GetClientRole(bot);
-        if (role == Role_None)
+        int role = view_as<int>(GetClientRole(bot));
+        if (role == view_as<int>(Role_None))
             continue;
 
-        if (g_iDoctrine[bot] == Doctrine_Conventional
+        if (g_iDoctrine[bot] == view_as<int>(Doctrine_Conventional)
             && now >= g_fManagedBotNextKillstreak[bot])
         {
             if (ActivateManagedBotKillstreak(bot))
@@ -5782,7 +5782,7 @@ public Action Timer_ReinforcementManager(Handle timer)
             else
                 g_fManagedBotNextKillstreak[bot] = now + 2.0;
         }
-        else if (g_iDoctrine[bot] == Doctrine_Support
+        else if (g_iDoctrine[bot] == view_as<int>(Doctrine_Support)
             && GetSupportTierForCredits(g_iWarCredits[bot][role]) >= 2
             && now >= g_fSupportCooldown[bot])
         {
@@ -5869,7 +5869,7 @@ bool ActivateManagedBotKillstreak(int bot)
             ExecuteNonTargetReward(bot, role, slot);
         }
 
-        LogMessage("[CSS-MW2] Managed bot %N activated Conventional reward slot %d.", bot, slot + 1);
+        LogMessage("[CSS-MW2] Bot %N activated Conventional reward slot %d.", bot, slot + 1);
         return true;
     }
     return false;
@@ -5931,7 +5931,7 @@ bool ActivateManagedBotSupport(int bot, int role)
         }
     }
 
-    LogMessage("[CSS-MW2] Managed bot %N activated Support ability for role %d.", bot, role);
+    LogMessage("[CSS-MW2] Bot %N activated Support ability for role %d.", bot, role);
     return true;
 }
 
