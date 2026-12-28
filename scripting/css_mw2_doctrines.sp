@@ -254,7 +254,6 @@ ConVar g_cvSentry3ShellAmmo;
 ConVar g_cvSentry3RearmShells;
 ConVar g_cvSentry3RearmRockets;
 ConVar g_cvSentry3RearmCost;
-ConVar g_cvSentry3RearmDistance;
 ConVar g_cvDispenserModel;
 ConVar g_cvDispenserHealth;
 ConVar g_cvDispenserRadius;
@@ -484,10 +483,9 @@ public void OnPluginStart()
     g_cvSentry3RocketAmmo = CreateConVar("sm_cssmw2_sentry3_rocket_ammo", "20", "Rocket ammunition carried by a Level 3 sentry.", FCVAR_NONE, true, 0.0, true, 100.0);
     g_cvSentry3RocketInterval = CreateConVar("sm_cssmw2_sentry3_rocket_interval", "3.0", "Seconds between Level 3 sentry rockets.", FCVAR_NONE, true, 0.5, true, 30.0);
     g_cvSentry3ShellAmmo = CreateConVar("sm_cssmw2_sentry3_shell_ammo", "200", "Shell ammunition carried by a Level 3 sentry.", FCVAR_NONE, true, 0.0, true, 1000.0);
-    g_cvSentry3RearmShells = CreateConVar("sm_cssmw2_sentry3_rearm_shells", "40", "Shells restored by one Engineer rearm action.", FCVAR_NONE, true, 1.0, true, 200.0);
-    g_cvSentry3RearmRockets = CreateConVar("sm_cssmw2_sentry3_rearm_rockets", "8", "Rockets restored by one Engineer rearm action.", FCVAR_NONE, true, 0.0, true, 20.0);
-    g_cvSentry3RearmCost = CreateConVar("sm_cssmw2_sentry3_rearm_cost", "300", "Market cash cost for one nearby Level 3 sentry rearm.", FCVAR_NONE, true, 0.0, true, 5000.0);
-    g_cvSentry3RearmDistance = CreateConVar("sm_cssmw2_sentry3_rearm_distance", "220.0", "Legacy compatibility setting; hit an allied sentry with a knife or bullets to service it.", FCVAR_NONE, true, 64.0, true, 1000.0);
+    g_cvSentry3RearmShells = CreateConVar("sm_cssmw2_sentry3_rearm_shells", "40", "Shells restored by one friendly sentry service hit.", FCVAR_NONE, true, 1.0, true, 200.0);
+    g_cvSentry3RearmRockets = CreateConVar("sm_cssmw2_sentry3_rearm_rockets", "8", "Rockets restored by one friendly sentry service hit.", FCVAR_NONE, true, 0.0, true, 20.0);
+    g_cvSentry3RearmCost = CreateConVar("sm_cssmw2_sentry3_rearm_cost", "300", "Market cash cost for one friendly-hit Level 3 sentry service action.", FCVAR_NONE, true, 0.0, true, 5000.0);
     g_cvDispenserModel = CreateConVar("sm_cssmw2_model_dispenser", "models/buildables/dispenser_lvl3.mdl", "TF2 Level 3 Engineer dispenser model; requires local model and material files.");
     g_cvDispenserHealth = CreateConVar("sm_cssmw2_dispenser_health", "300.0", "Engineer dispenser health.", FCVAR_NONE, true, 50.0, true, 2000.0);
     g_cvDispenserRadius = CreateConVar("sm_cssmw2_dispenser_radius", "320.0", "Radius of the Engineer dispenser's healing and ammo aura.", FCVAR_NONE, true, 64.0, true, 1000.0);
@@ -4070,76 +4068,6 @@ void TickLevel3Sentry(int entity, float now)
     }
 
     LaunchLevel3SentryRocket(entity, start, targetPosition, now);
-}
-
-public Action Cmd_SentryRearm(int client, int args)
-{
-    if (!IsValidClient(client, true))
-        return Plugin_Handled;
-
-    if (GetClientRole(client) != Role_Engineer)
-    {
-        PrintToChat(client, "\x04[MW2 Sentry]\x01 Only the Engineer role can rearm a Level 3 sentry.");
-        return Plugin_Handled;
-    }
-
-    float playerOrigin[3];
-    GetClientAbsOrigin(client, playerOrigin);
-    float bestDistance = g_cvSentry3RearmDistance.FloatValue;
-    int bestSentry = -1;
-
-    for (int entity = MaxClients + 1; entity < MW2_MAX_ASSET_ENTS; entity++)
-    {
-        if (!g_bManagedAsset[entity] || g_iManagedAssetType[entity] != Asset_Sentry
-            || g_iManagedAssetSentryLevel[entity] < 3 || !IsValidEntity(entity)
-            || g_iManagedAssetTeam[entity] != GetClientTeam(client))
-            continue;
-
-        float sentryOrigin[3];
-        GetEntPropVector(entity, Prop_Data, "m_vecOrigin", sentryOrigin);
-        float distance = GetVectorDistance(playerOrigin, sentryOrigin);
-        if (distance < bestDistance)
-        {
-            bestDistance = distance;
-            bestSentry = entity;
-        }
-    }
-
-    if (bestSentry < 0)
-    {
-        PrintToChat(client, "\x04[MW2 Sentry]\x01 No allied Level 3 sentry is within %.0f units.", g_cvSentry3RearmDistance.FloatValue);
-        return Plugin_Handled;
-    }
-
-    int maxShells = g_cvSentry3ShellAmmo.IntValue;
-    int maxRockets = g_cvSentry3RocketAmmo.IntValue;
-    int oldShells = g_iManagedAssetSentryShellAmmo[bestSentry];
-    int oldRockets = g_iManagedAssetSentryRocketAmmo[bestSentry];
-    if (oldShells >= maxShells && oldRockets >= maxRockets)
-    {
-        PrintToChat(client, "\x04[MW2 Sentry]\x01 The Level 3 sentry is already fully stocked.");
-        return Plugin_Handled;
-    }
-
-    Market_InitializeClient(client);
-    int cost = g_cvSentry3RearmCost.IntValue;
-    int cash = Market_GetCash(client);
-    if (cash < cost)
-    {
-        PrintToChat(client, "\x04[MW2 Sentry]\x01 Rearm costs $%d; your balance is $%d.", cost, cash);
-        return Plugin_Handled;
-    }
-
-    g_iManagedAssetSentryShellAmmo[bestSentry] = MinInt(maxShells,
-        oldShells + g_cvSentry3RearmShells.IntValue);
-    g_iManagedAssetSentryRocketAmmo[bestSentry] = MinInt(maxRockets,
-        oldRockets + g_cvSentry3RearmRockets.IntValue);
-    Market_SetCash(client, cash - cost);
-
-    PrintToChat(client, "\x04[MW2 Sentry]\x01 Rearmed for $%d. Shells: %d/%d | Rockets: %d/%d.",
-        cost, g_iManagedAssetSentryShellAmmo[bestSentry], maxShells,
-        g_iManagedAssetSentryRocketAmmo[bestSentry], maxRockets);
-    return Plugin_Handled;
 }
 
 void FireAPCTurret(int entity, const float origin[3], float now)
