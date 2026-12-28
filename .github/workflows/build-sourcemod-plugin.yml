@@ -53,4 +53,4 @@ jobs:
           name: css-mw2-doctrines-smx
           path: build/css_mw2_doctrines.smx
           if-no-files-found: error
-          retention-days: 5
+          retention-days: 30
