@@ -1440,13 +1440,15 @@ void ShowHelpPage(int client, int page)
         menu.AddItem("INFO", "!doctrine - choose Conventional or Support", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "!ks - open Conventional reward stock; !ks 1-4 activates a reward", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "!loadout - view role, doctrine, streak and unlock progress", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "!buy - purchase primaries, pistols and grenades from the demand-priced market", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "!perks - view/activate unlocked Support perks", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "Market demand is server-wide: popular weapons get more expensive and cool down over time", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Targeted streaks: choose A/B on detected de_ bombsites; hostage/other maps use your crosshair", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "CS:S bot squads: !mw2_botdiag | HL2 NPC availability: !mw2_npcdiag", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Scout War Machine: activate reward 3, then aim and use !warfire (bind sm_warfire)", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "Antlion Guard/zombie reinforcements require the Linux NPCs-in-CS:S extension", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "Reward stock and War Credits carry across rounds; a live-round death resets your current kill streak", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "Kill progress is preserved at round transitions; temporary buffs and deployed reinforcements are not permanent", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "Antlion Guard/zombie reinforcements require the optional Windows x64 NPC port when available", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "Dying halves your current kill progress; earned reward stock and War Credits remain", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "Managed reinforcements last 180 seconds and survive round transitions; map changes still clean them up", ITEMDRAW_DISABLED);
     }
     else
     {
