@@ -5314,6 +5314,36 @@ void TickPayload(int entity, float now)
     TeleportEntity(entity, next, angles, NULL_VECTOR);
 }
 
+int GetSupportTargetAction(int client)
+{
+    switch (GetClientRole(client))
+    {
+        case Role_Engineer: return 1; // APC forward post
+        case Role_Heavy: return 2;    // Arctic Alien Invasion
+        case Role_Demoman: return 3;  // Guerilla explosive barrel volley
+        case Role_Sniper: return 4;   // SAS 90-second helicopter support
+    }
+    return 0;
+}
+
+void ExecuteSupportTargetAction(int client, int action, const float point[3])
+{
+    bool started = false;
+    switch (action)
+    {
+        case 1:
+            started = StartAPCConvoy(client, point, true);
+        case 2:
+            started = StartAlienInvasion(client, point);
+        case 3:
+            started = StartExplosiveBarrelVolley(client, point);
+        case 4:
+            started = StartHelicopterSupport(client, point);
+    }
+    if (started)
+        g_bPendingSupportAPCTarget[client] = false;
+}
+
 void OpenSupportAPCTargetMenu(int client)
 {
     if (!IsValidClient(client, true))
@@ -5323,17 +5353,48 @@ void OpenSupportAPCTargetMenu(int client)
         PrintToChat(client, "\x04[MW2]\x01 Support ability cooling down: %.0f seconds.", g_fSupportCooldown[client] - GetGameTime());
         return;
     }
+
+    int action = GetSupportTargetAction(client);
+    if (action == 0)
+        return;
+    g_iPendingSupportAction[client] = action;
     g_bPendingSupportAPCTarget[client] = true;
+
+    char title[128], actionLabel[64];
+    switch (action)
+    {
+        case 1:
+        {
+            strcopy(title, sizeof(title), "APC FORWARD POST - SELECT GUARD SITE");
+            strcopy(actionLabel, sizeof(actionLabel), "Send APC here");
+        }
+        case 2:
+        {
+            strcopy(title, sizeof(title), "ALIEN INVASION - SELECT DROP ZONE");
+            strcopy(actionLabel, sizeof(actionLabel), "Drop Combine reinforcements here");
+        }
+        case 3:
+        {
+            strcopy(title, sizeof(title), "EXPLOSIVE VOLLEY - SELECT DROP ZONE");
+            strcopy(actionLabel, sizeof(actionLabel), "Drop seven explosive barrels here");
+        }
+        case 4:
+        {
+            strcopy(title, sizeof(title), "HELICOPTER SUPPORT - SELECT PATROL AREA");
+            strcopy(actionLabel, sizeof(actionLabel), "Patrol this area for 90 seconds");
+        }
+    }
+
     if (g_iBombSiteCount > 0)
     {
         Menu menu = new Menu(MenuHandler_SupportAPCTarget);
-        menu.SetTitle("APC FORWARD POST - SELECT GUARD SITE");
+        menu.SetTitle(title);
         for (int i = 0; i < BOMBSITE_COUNT; i++)
         {
             if (!g_bBombSiteValid[i]) continue;
             char info[8], label[96];
             IntToString(i, info, sizeof(info));
-            Format(label, sizeof(label), "%s - send APC here", g_sBombSiteName[i]);
+            Format(label, sizeof(label), "%s - %s", g_sBombSiteName[i], actionLabel);
             menu.AddItem(info, label);
         }
         menu.AddItem("aim", "Use crosshair ground point");
@@ -5344,12 +5405,9 @@ void OpenSupportAPCTargetMenu(int client)
     {
         float point[3];
         if (GetCrosshairGroundPoint(client, point))
-        {
-            if (StartAPCConvoy(client, point, true))
-                g_bPendingSupportAPCTarget[client] = false;
-        }
+            ExecuteSupportTargetAction(client, action, point);
         else
-            PrintToChat(client, "\x04[MW2]\x01 Aim at a visible ground point before opening !perks Tier 4 again.");
+            PrintToChat(client, "\x04[MW2]\x01 Aim at a visible ground point and activate the Support tier again.");
     }
 }
 
@@ -5358,7 +5416,8 @@ public int MenuHandler_SupportAPCTarget(Menu menu, MenuAction action, int client
     if (action == MenuAction_Select && IsValidClient(client, true) && g_bPendingSupportAPCTarget[client])
     {
         char info[16];
-        menu.GetItem(item, info, sizeof(info));        float point[3];
+        menu.GetItem(item, info, sizeof(info));
+        float point[3];
         bool valid = false;
         if (StrEqual(info, "aim", false))
             valid = GetCrosshairGroundPoint(client, point);
@@ -5371,10 +5430,10 @@ public int MenuHandler_SupportAPCTarget(Menu menu, MenuAction action, int client
                 valid = true;
             }
         }
-        if (valid && StartAPCConvoy(client, point, true))
-            g_bPendingSupportAPCTarget[client] = false;
+        if (valid)
+            ExecuteSupportTargetAction(client, g_iPendingSupportAction[client], point);
         else
-            PrintToChat(client, "\x04[MW2]\x01 APC deployment could not be started. Your Support cooldown was not consumed.");
+            PrintToChat(client, "\x04[MW2]\x01 Could not resolve that target. Your Support cooldown was not consumed.");
     }
     else if (action == MenuAction_Cancel && client > 0 && client <= MaxClients)
         g_bPendingSupportAPCTarget[client] = false;
