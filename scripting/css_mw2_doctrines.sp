@@ -1760,31 +1760,54 @@ bool GetCrosshairEnemy(int client, int &target)
 
 void ActivateHunterKiller(int client)
 {
-    int target = 0;
-    if (GetCrosshairEnemy(client, target))
+    int targetClient = 0;
+    bool playerTarget = GetCrosshairEnemy(client, targetClient);
+    float start[3], impact[3], direction[3];
+    GetClientEyePosition(client, start);
+    if (playerTarget)
+        GetClientEyePosition(targetClient, impact);
+    else if (!GetCrosshairGroundPoint(client, impact))
     {
-        float start[3], finish[3], direction[3];
-        GetClientEyePosition(client, start);
-        GetClientEyePosition(target, finish);
-        MakeVectorFromPoints(start, finish, direction);
-        int color[4] = {255, 210, 80, 255};
-        if (g_iAPCTracerSprite > 0)
-        {
-            TE_SetupBeamPoints(start, finish, g_iAPCTracerSprite, 0, 0, 0, 0.15, 4.0, 1.0, 0, 0.0, color, 0);
-            TE_SendToAll(0.0);
-        }
-        SDKHooks_TakeDamage(target, client, client, 155.0, DMG_BULLET);
-        PrintToChatAll("\x04[MW2]\x03 %N\x01 fired a HUNTER-KILLER shot at %N!", client, target);
+        PrintToChat(client, "\x04[MW2]\x01 Aim at an enemy or visible ground surface before activating Hunter-Killer.");
+        return;
+    }
+
+    MakeVectorFromPoints(start, impact, direction);
+    float distance = GetVectorLength(direction);
+    if (distance < 1.0)
+        return;
+
+    float damage = playerTarget ? 155.0 : 110.0;
+    float radius = playerTarget ? 72.0 : 185.0;
+    float angles[3];
+    GetVectorAngles(direction, angles);
+    int missile = -1;
+    if (g_iRocketModelIndex > 0)
+        missile = CreateManagedModelAsset(g_sRocketModel, Asset_Rocket, GetClientUserId(client),
+            GetClientTeam(client), start, angles, 18.0, 5.0);
+
+    if (missile > MaxClients && missile < MW2_MAX_ASSET_ENTS && IsValidEntity(missile))
+    {
+        SetPayloadData(missile, impact, direction, damage, radius, false);
+        PrintToChatAll("\x04[MW2]\x03 %N\x01 launched a HUNTER-KILLER missile!", client);
     }
     else
     {
-        float point[3];
-        if (!GetCrosshairGroundPoint(client, point))
+        // Keep gameplay working when the configured missile model is unavailable.
+        int color[4] = {255, 166, 42, 255};
+        if (g_iAPCTracerSprite > 0)
         {
-            PrintToChat(client, "\x04[MW2]\x01 Aim at an enemy or visible ground surface before activating Hunter-Killer.");
-            return;
+            TE_SetupBeamPoints(start, impact, g_iAPCTracerSprite, 0, 0, 0,
+                0.35, 5.0, 1.5, 0, 0.0, color, 0);
+            TE_SendToAll(0.0);
         }
-        ApplyBlastAtPoint(client, point, 185.0, 110.0, true);
+        float travel = distance / 1550.0;
+        if (travel < 0.35) travel = 0.35;
+        if (travel > 1.75) travel = 1.75;
+        CreateTimer(travel, Timer_DelayedPayloadImpact,
+            CreateDataPackForPayload(GetClientUserId(client), GetClientTeam(client), impact, damage, radius, false),
+            TIMER_FLAG_NO_MAPCHANGE);
+        PrintToChatAll("\x04[MW2]\x03 %N\x01 launched a HUNTER-KILLER strike (missile model unavailable).", client);
     }
 }
 
@@ -3242,6 +3265,17 @@ void PrecacheMW2Models()
     g_iGunshipModelIndex = PrecacheMW2ModelPath(g_sGunshipModel, "Combine Gunship");
     g_iRocketModelIndex = PrecacheMW2ModelPath(g_sRocketModel, "HL2 RPG missile");
     g_iGrenadeModelIndex = PrecacheMW2ModelPath(g_sGrenadeModel, "HL2 grenade");
+    // The stock CS:S grenade world model is a recognizable fallback for missing HL2 missile/grenade assets.
+    if (g_iRocketModelIndex <= 0 && FileExists("models/w_hegrenade.mdl", true))
+    {
+        strcopy(g_sRocketModel, sizeof(g_sRocketModel), "models/w_hegrenade.mdl");
+        g_iRocketModelIndex = PrecacheMW2ModelPath(g_sRocketModel, "CS:S grenade fallback for rocket payloads");
+    }
+    if (g_iGrenadeModelIndex <= 0 && FileExists("models/w_hegrenade.mdl", true))
+    {
+        strcopy(g_sGrenadeModel, sizeof(g_sGrenadeModel), "models/w_hegrenade.mdl");
+        g_iGrenadeModelIndex = PrecacheMW2ModelPath(g_sGrenadeModel, "CS:S grenade fallback for bomber payloads");
+    }
 
     LogMessage("[CSS-MW2] Models ready: APC=%d TF2 sentry=%d field turret=%d TF2Sentry=%d dispenser=%d chopper=%d gunship=%d rocket=%d grenade=%d.",
         g_iAPCModelIndex, g_iSentryModelIndex, g_iTurretModelIndex, g_bTF2SentryModelActive,
@@ -3282,6 +3316,10 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
     TeleportEntity(entity, origin, angles, NULL_VECTOR);
     SetEntityRenderMode(entity, RENDER_TRANSCOLOR);
     SetManagedAssetTint(entity, team);
+    if (type == Asset_Rocket)
+        SetEntityRenderColor(entity, 255, 166, 42, 255);
+    else if (type == Asset_Grenade)
+        SetEntityRenderColor(entity, 255, 205, 80, 255);
 
     if (HasEntProp(entity, Prop_Data, "m_takedamage"))
         SetEntProp(entity, Prop_Data, "m_takedamage", 2);
@@ -4502,11 +4540,15 @@ public bool TraceFilter_Projectile(int entity, int contentsMask, any data)
 {
     if (entity == data)
         return false;
-    // Payload traces begin near the carrier and can pass through other scripted
-    // props during a dense bombing run. Ignore all managed assets; retain world
-    // geometry and player collision so bombs still impact cover or enemies.
+    // Ignore all managed props and the missile's owner. Keep world and enemy-player collision.
     if (entity > MaxClients && entity < MW2_MAX_ASSET_ENTS && g_bManagedAsset[entity])
         return false;
+    if (data > MaxClients && data < MW2_MAX_ASSET_ENTS && g_bManagedAsset[data])
+    {
+        int owner = GetClientOfUserId(g_iManagedAssetOwnerUserId[data]);
+        if (owner > 0 && entity == owner)
+            return false;
+    }
     return true;
 }
 
@@ -4542,7 +4584,8 @@ void TickPayload(int entity, float now)
         }
     }
 
-    Handle trace = TR_TraceRayFilterEx(origin, next, MASK_SOLID, RayType_EndPoint, TraceFilter_Projectile, entity);
+    int traceMask = (g_iManagedAssetType[entity] == Asset_Rocket) ? MASK_SHOT : MASK_SOLID;
+    Handle trace = TR_TraceRayFilterEx(origin, next, traceMask, RayType_EndPoint, TraceFilter_Projectile, entity);
     bool impact = false;
     float impactPoint[3];
     if (trace != INVALID_HANDLE)
