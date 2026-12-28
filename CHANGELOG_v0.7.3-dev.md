@@ -44,4 +44,4 @@ The supplied model RAR contains sentry3/dispenser model files and companions. Th
 
 ## Validation
 
-- GitHub Actions run #37 passed with SourceMod 1.13.0-git7481: 0 errors, 229 warnings. Windows x64 CS:S listen-server runtime tests are still pending.
+- GitHub Actions run #39 passed with SourceMod 1.13.0-git7481: 0 errors, 229 warnings. It includes the buildable download manifest. Windows x64 CS:S listen-server runtime tests are still pending.
