@@ -16,7 +16,7 @@ The current development branch is `feature/v0.7.3-native-buy-team-ammo-engineer-
 - **Engineer dispenser:** the Engineer can deploy a TF2 Level 3 dispenser from the shared `!ks` menu. It heals, restores armor and supplies reserve ammo to nearby teammates.
 - **No keybind setup:** `!help` now lists the actual in-game controls and menu actions. It no longer recommends F-key or mouse-side-button binds.
 
-The v0.7.3 SourcePawn compile passed in GitHub Actions run #37 with 0 errors and 229 warnings; listen-server gameplay verification is still pending. See `CHANGELOG_v0.7.3-dev.md` and `docs/USER_TESTING_AND_ASSETS.md`.
+The latest v0.7.3 SourcePawn compile passed in GitHub Actions run #39 with 0 errors and 229 warnings; this includes the TF2 buildable download manifest. Listen-server gameplay verification is still pending. See `CHANGELOG_v0.7.3-dev.md` and `docs/USER_TESTING_AND_ASSETS.md`.
 
 ## v0.7.2 foundation
 
@@ -33,7 +33,7 @@ CS:S uses the native buy menu and its ordinary buy-zone / buy-time restrictions.
 
 ## TF2 assets
 
-The user-supplied buildables archives contain the TF2 sentry/dispenser model files and VMT material definitions. The VTF texture images are not present in those two archives, so the models still need their referenced textures before their appearance can be considered complete. See `docs/TF2_ASSET_PORTING.md` for the exact local folder layout and outstanding texture list.
+The user-supplied buildables archives contain the TF2 sentry/dispenser model files and VMT material definitions. The VTF texture images are not present in those two archives, so the models still need their referenced textures before their appearance can be considered complete. `addons/sourcemod/configs/css_mw2_model_downloads.txt` lists the supplied 60 VMT definitions and 73 referenced VTF paths; missing textures are counted in the startup log. See `docs/TF2_ASSET_PORTING.md` for the outstanding texture list.
 
 No Valve-owned model, material, sound, particle or map binaries are committed here.
 
