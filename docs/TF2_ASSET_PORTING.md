@@ -114,7 +114,7 @@ The TF2 Skeleton source was audited as a reference, but playable Skeleton NPCs a
 
 - Managed CS:S reinforcement bots now have class-specific weapon kits and $16,000 rather than relying on buy-AI decisions.
 - SEAL: M4A1/USP/HE; GSG-9: MP5/USP/flash; SAS: M3/USP/smoke; Elite Crew: M249/Deagle/HE; Arctic: AWP/Deagle/flash.
-- GIGN: the shield mod replaces `weapon_elite` by default. The plugin grants the configured shield weapon through `sm_cssmw2_gign_shield_weapon`; the external shield plugin and bot-use companion must also be installed and enabled. Its documented defaults use `weapon_elite` as the shield weapon. The project does not bundle that mod.
+- GIGN: the shield mod replaces `weapon_elite` by default. The plugin grants the configured shield weapon through `sm_cssmw2_gign_shield_weapon`; the external shield plugin and bot-use companion must also be installed and enabled. The project currently assumes `weapon_elite` as a provisional classname because the GameBanana page exposes no archive/API details in the accessible page view. Confirm the mod's exact weapon classname and bot-use requirements from its downloaded archive before treating the shield as integrated. The project does not bundle that mod.
 - Alien Invasion uses ordinary CS:S bots with MP5 or M3 loadouts. These are not native HL2 Combine soldier NPCs.
 
 ### Revised agent identities and Conventional rewards
@@ -123,7 +123,7 @@ The TF2 Skeleton source was audited as a reference, but playable Skeleton NPCs a
 - SEAL Conventional: Assault APC, Precision Airstrike, Attack Helicopter, SEAL M4A1 team.
 - GIGN Conventional: Medical Field, Combat Stim, Team Overheal, GIGN Shield team.
 - SAS Conventional: Hunter-Killer area strike, High-Precision Strike, Level 3 sentry, SAS shotgun team.
-- Engineer's second Conventional reward is three seconds of invisibility. Phoenix Conventional has Tactical C4 Distribution, War Machine, CT primary-ammo blackout and the Antlion Guardian.
+- Engineer's second Conventional reward is three seconds of invisibility. Phoenix Conventional has Tactical C4 Distribution, War Machine, CT primary-ammo blackout and the Antlion Guardian. C4 distribution grants connected living Terrorists immediately and grants connected dead Terrorists on their next spawn during the same round.
 - Pyro's direct-hit and fire-zone ignition durations were extended by approximately two seconds.
 - Existing Heavy/Arctic, Demoman/Guerilla and Pyro Conventional reward sets otherwise remain as described in the in-game help.
 
@@ -136,6 +136,8 @@ The TF2 Skeleton source was audited as a reference, but playable Skeleton NPCs a
 - Phoenix Support gains headshot immunity at tier 3 and a single mid-air extra jump at tier 4.
 
 ### Optional Half-Life 2 visuals and platform limits
+
+Alien Invasion Dropship uses `npc/combine_gunship/gunship_engine_loop3.wav` when the loose sound file is installed at `cstrike/sound/npc/combine_gunship/gunship_engine_loop3.wav` on the server and clients. The download manifest registers it when present; otherwise the plugin falls back to the stock CS:S plane flyby. `!mw2_assetdiag` reports whether the Combine engine sound is available.
 
 The new optional asset cvars are:
 
