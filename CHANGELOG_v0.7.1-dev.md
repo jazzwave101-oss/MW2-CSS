@@ -21,6 +21,7 @@
 - Added a dedicated Level 3 sentry controller based on TF2 reference behavior.
 - 216 health, 1100 range, 16-damage minigun, 0.10-second fire interval, idle scan arc and smooth yaw/pitch tracking.
 - Added 20 guided rockets with 100 damage, 180-unit radius and three-second cooldown.
+- Added a 200-shell pool and Engineer-only !sentryrearm action that restores 40 shells and 8 rockets for $300.
 - Retains the CS:S/HL2 floor-turret fallback; the TF2 sentry3.mdl model is optional local content.
 
 ## Build and validation
