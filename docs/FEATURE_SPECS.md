@@ -1,6 +1,6 @@
 # Feature specifications and implementation status
 
-Status labels: **Built** means code is present; **Compile-verified** means CI accepted the SourcePawn source; **Live-tested** means exercised in the target CS:S runtime. The v0.7.3 pass passed CI with 0 errors and 229 warnings; live testing is pending.
+Status labels: **Built** means code is present; **Compile-verified** means CI accepted the SourcePawn source; **Live-tested** means exercised in the target CS:S runtime. The v0.7.3 pass, including the buildable download manifest, passed CI run #39 with 0 errors and 229 warnings; live testing is pending.
 
 ## Native buy HUD and dynamic weapon economy
 
