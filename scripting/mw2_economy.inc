@@ -1,9 +1,14 @@
-// MW2 dynamic weapon market for Counter-Strike: Source.
-// Weapon demand is shared globally: popular purchases temporarily become more expensive.
-// Weapons and grenades are granted only by this market (knife and objective C4 remain native).
+// MW2 local Dynamic Weapon Pricing for Counter-Strike: Source.
+// Inspired by Valve's 2006 CS:S market: pistols and all other equipment are
+// separate markets; high-demand items rise while low-demand items fall.
+//
+// The retired Valve cross-server telemetry is not available to this plugin.
+// This implementation learns from this server's previous rounds/maps, applies
+// a small randomized market opening each map, and persists prices locally.
+// Native CS:S buy-menu price lookups and purchase commands are hooked below.
 
-#define MARKET_WEAPON_COUNT 15
-#define MARKET_MAX_OWNED_WEAPONS 16
+#define MARKET_WEAPON_COUNT 27
+#define MARKET_MAX_OWNED_WEAPONS 32
 
 enum MarketWeaponId
 {
@@ -14,14 +19,26 @@ enum MarketWeaponId
     Market_P90,
     Market_XM1014,
     Market_M249,
+    Market_Scout,
+    Market_AUG,
+    Market_Famas,
+    Market_Galil,
+    Market_SG552,
+    Market_G3SG1,
+    Market_SG550,
+    Market_TMP,
+    Market_MAC10,
+    Market_UMP45,
+    Market_M3,
     Market_DEagle,
     Market_USP,
     Market_Glock,
     Market_FiveSeven,
+    Market_P228,
+    Market_Elite,
     Market_HE,
     Market_Flash,
-    Market_Smoke,
-    Market_Scout
+    Market_Smoke
 };
 
 char g_sMarketWeaponClass[MARKET_WEAPON_COUNT][32] =
@@ -33,14 +50,26 @@ char g_sMarketWeaponClass[MARKET_WEAPON_COUNT][32] =
     "weapon_p90",
     "weapon_xm1014",
     "weapon_m249",
+    "weapon_scout",
+    "weapon_aug",
+    "weapon_famas",
+    "weapon_galil",
+    "weapon_sg552",
+    "weapon_g3sg1",
+    "weapon_sg550",
+    "weapon_tmp",
+    "weapon_mac10",
+    "weapon_ump45",
+    "weapon_m3",
     "weapon_deagle",
     "weapon_usp",
     "weapon_glock",
     "weapon_fiveseven",
+    "weapon_p228",
+    "weapon_elite",
     "weapon_hegrenade",
     "weapon_flashbang",
-    "weapon_smokegrenade",
-    "weapon_scout"
+    "weapon_smokegrenade"
 };
 
 char g_sMarketWeaponLabel[MARKET_WEAPON_COUNT][32] =
@@ -52,45 +81,78 @@ char g_sMarketWeaponLabel[MARKET_WEAPON_COUNT][32] =
     "P90",
     "XM1014",
     "M249",
+    "Scout",
+    "AUG",
+    "FAMAS",
+    "Galil",
+    "SG552",
+    "G3SG1",
+    "SG550",
+    "TMP",
+    "MAC-10",
+    "UMP45",
+    "M3",
     "Desert Eagle",
     "USP",
     "Glock",
     "Five-SeveN",
+    "P228",
+    "Dual Elites",
     "HE Grenade",
     "Flashbang",
-    "Smoke Grenade",
-    "Scout"
+    "Smoke Grenade"
 };
 
+// Counter-Strike: Source base prices. The market changes these values, not
+// the client's weapon scripts or a separate imitation shop.
 int g_iMarketBasePrice[MARKET_WEAPON_COUNT] =
 {
-    3100, 2700, 4750, 1500, 2350, 3000, 5750,
-    650, 500, 400, 750, 300, 200, 300, 2750
+    3100, 2500, 4750, 1500, 2350, 3000, 5750,
+    2750, 3500, 2250, 2000, 3500, 5000, 4200,
+    1250, 1400, 1700, 1700,
+    650, 500, 400, 750, 600, 800,
+    300, 200, 300
 };
 
 // Weapon slot: 0 primary, 1 secondary, 3 grenade.
 int g_iMarketWeaponSlot[MARKET_WEAPON_COUNT] =
 {
-    0, 0, 0, 0, 0, 0, 0,
-    1, 1, 1, 1,
-    3, 3, 3,
-    0
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    1, 1, 1, 1, 1, 1,
+    3, 3, 3
 };
 
 ConVar g_cvMarketStartCash;
 ConVar g_cvMarketKillReward;
-ConVar g_cvMarketPriceStep;
-ConVar g_cvMarketInflationCap;
 ConVar g_cvMarketCashCap;
 ConVar g_cvMarketDemandDecay;
+ConVar g_cvMarketMatchVariance;
+ConVar g_cvMarketMatchSensitivity;
+ConVar g_cvMarketMaxMatchChange;
+ConVar g_cvMarketMinPriceRatio;
+ConVar g_cvMarketMaxPriceRatio;
+ConVar g_cvMarketUpdateInterval;
+ConVar g_cvMarketBotDemandWeight;
 
+int g_iMarketCurrentPrice[MARKET_WEAPON_COUNT];
 int g_iMarketDemand[MARKET_WEAPON_COUNT];
+int g_iMarketRoundSpend[MARKET_WEAPON_COUNT];
+int g_iMarketMatchSpend[MARKET_WEAPON_COUNT];
+
 bool g_bMarketInitialized[MAXPLAYERS + 1];
 bool g_bMarketInternalGive[MAXPLAYERS + 1];
 int g_iPurchasedWeaponEntRef[MAXPLAYERS + 1][MARKET_MAX_OWNED_WEAPONS];
 int g_iPurchasedWeaponSlot[MAXPLAYERS + 1][MARKET_MAX_OWNED_WEAPONS];
 int g_iPurchasedWeaponCount[MAXPLAYERS + 1];
+
+bool g_bMarketPendingPurchase[MAXPLAYERS + 1];
+int g_iMarketPendingWeapon[MAXPLAYERS + 1];
+int g_iMarketPendingPrice[MAXPLAYERS + 1];
+int g_iMarketPendingOldEntRef[MAXPLAYERS + 1];
+
 float g_fMarketNextDemandDecay;
+float g_fMarketNextUpdate;
+char g_sMarketDataPath[PLATFORM_MAX_PATH];
 
 void Market_OnPluginStart()
 {
@@ -98,25 +160,36 @@ void Market_OnPluginStart()
         "Starting cash for the MW2 weapon market.", FCVAR_NONE, true, 0.0, true, 16000.0);
     g_cvMarketKillReward = CreateConVar("sm_cssmw2_market_kill_reward", "300",
         "Market cash earned for an enemy kill.", FCVAR_NONE, true, 0.0, true, 3000.0);
-    g_cvMarketPriceStep = CreateConVar("sm_cssmw2_market_price_step", "8.0",
-        "Weapon price inflation percentage per active demand point.", FCVAR_NONE, true, 0.0, true, 50.0);
-    g_cvMarketInflationCap = CreateConVar("sm_cssmw2_market_inflation_cap", "100.0",
-        "Maximum market price inflation percentage.", FCVAR_NONE, true, 0.0, true, 500.0);
     g_cvMarketCashCap = CreateConVar("sm_cssmw2_market_cash_cap", "16000",
         "Maximum market cash balance.", FCVAR_NONE, true, 1000.0, true, 16000.0);
     g_cvMarketDemandDecay = CreateConVar("sm_cssmw2_market_demand_decay", "60.0",
-        "Seconds between one-point demand decay ticks.", FCVAR_NONE, true, 5.0, true, 600.0);
+        "Seconds between display-demand decay ticks.", FCVAR_NONE, true, 5.0, true, 600.0);
+    g_cvMarketMatchVariance = CreateConVar("sm_cssmw2_market_match_variance", "4.0",
+        "Random opening price variation on each map/match, in percent.", FCVAR_NONE, true, 0.0, true, 25.0);
+    g_cvMarketMatchSensitivity = CreateConVar("sm_cssmw2_market_match_sensitivity", "35.0",
+        "Sensitivity of next-round price updates to weapon spend share, in percent.", FCVAR_NONE, true, 0.0, true, 200.0);
+    g_cvMarketMaxMatchChange = CreateConVar("sm_cssmw2_market_max_match_change", "12.0",
+        "Maximum price movement for one market update, in percent.", FCVAR_NONE, true, 0.0, true, 50.0);
+    g_cvMarketMinPriceRatio = CreateConVar("sm_cssmw2_market_min_price_ratio", "0.70",
+        "Market price floor as a fraction of the weapon's base price.", FCVAR_NONE, true, 0.1, true, 1.0);
+    g_cvMarketMaxPriceRatio = CreateConVar("sm_cssmw2_market_max_price_ratio", "1.60",
+        "Market price ceiling as a fraction of the weapon's base price.", FCVAR_NONE, true, 1.0, true, 4.0);
+    g_cvMarketUpdateInterval = CreateConVar("sm_cssmw2_market_update_interval", "180.0",
+        "Fallback price update interval for servers/maps without round events.", FCVAR_NONE, true, 30.0, true, 1800.0);
+    g_cvMarketBotDemandWeight = CreateConVar("sm_cssmw2_market_bot_demand_weight", "50.0",
+        "Percentage weight assigned to managed bot purchases in market demand.", FCVAR_NONE, true, 0.0, true, 100.0);
 
-    RegConsoleCmd("sm_buy", Market_CmdBuy, "Open the MW2 demand-priced weapon market.");
+    RegConsoleCmd("sm_buy", Market_CmdBuy, "Open the MW2 market overview.");
     RegConsoleCmd("sm_market", Market_CmdBuy, "Alias for !buy.");
     RegConsoleCmd("sm_ammo", Market_CmdAmmo, "Purchase ammunition for your current primary and sidearm.");
 
-    AddCommandListener(Market_BlockDefaultBuy, "buy");
-    AddCommandListener(Market_BlockDefaultBuy, "buyequip");
-    AddCommandListener(Market_BlockDefaultBuy, "buyammo1");
-    AddCommandListener(Market_BlockDefaultBuy, "buyammo2");
+    BuildPath(Path_SM, g_sMarketDataPath, sizeof(g_sMarketDataPath), "data/cssmw2_market.kv");
+    for (int weaponId = 0; weaponId < MARKET_WEAPON_COUNT; weaponId++)
+        g_iMarketCurrentPrice[weaponId] = g_iMarketBasePrice[weaponId];
 
     g_fMarketNextDemandDecay = GetGameTime() + g_cvMarketDemandDecay.FloatValue;
+    g_fMarketNextUpdate = GetGameTime() + g_cvMarketUpdateInterval.FloatValue;
+
     for (int client = 1; client <= MaxClients; client++)
     {
         if (IsClientInGame(client))
@@ -124,10 +197,251 @@ void Market_OnPluginStart()
     }
 }
 
+void Market_OnMapStart()
+{
+    Market_LoadPrices();
+    Market_ApplyOpeningVariance();
+
+    for (int weaponId = 0; weaponId < MARKET_WEAPON_COUNT; weaponId++)
+    {
+        g_iMarketDemand[weaponId] = 0;
+        g_iMarketRoundSpend[weaponId] = 0;
+        g_iMarketMatchSpend[weaponId] = 0;
+    }
+
+    g_fMarketNextDemandDecay = GetGameTime() + g_cvMarketDemandDecay.FloatValue;
+    g_fMarketNextUpdate = GetGameTime() + g_cvMarketUpdateInterval.FloatValue;
+}
+
+void Market_OnRoundStart()
+{
+    Market_ApplyDemandCycle();
+    g_fMarketNextUpdate = GetGameTime() + g_cvMarketUpdateInterval.FloatValue;
+}
+
+void Market_OnMapEnd()
+{
+    // Apply purchases from the final round/map even if no later round_start fires.
+    Market_ApplyDemandCycle();
+    Market_SavePrices();
+}
+
+void Market_OnPluginEnd()
+{
+    Market_ApplyDemandCycle();
+    Market_SavePrices();
+}
+
+void Market_LoadPrices()
+{
+    for (int weaponId = 0; weaponId < MARKET_WEAPON_COUNT; weaponId++)
+        g_iMarketCurrentPrice[weaponId] = g_iMarketBasePrice[weaponId];
+
+    if (!FileExists(g_sMarketDataPath))
+        return;
+
+    KeyValues kv = new KeyValues("MW2Market");
+    if (kv.ImportFromFile(g_sMarketDataPath) && kv.JumpToKey("prices", false))
+    {
+        for (int weaponId = 0; weaponId < MARKET_WEAPON_COUNT; weaponId++)
+        {
+            char key[32];
+            Market_GetStorageKey(weaponId, key, sizeof(key));
+            int savedPrice = kv.GetNum(key, 0);
+            if (savedPrice > 0)
+                g_iMarketCurrentPrice[weaponId] = Market_ClampPrice(weaponId, savedPrice);
+        }
+    }
+    delete kv;
+}
+
+void Market_SavePrices()
+{
+    KeyValues kv = new KeyValues("MW2Market");
+    kv.JumpToKey("prices", true);
+    for (int weaponId = 0; weaponId < MARKET_WEAPON_COUNT; weaponId++)
+    {
+        char key[32];
+        Market_GetStorageKey(weaponId, key, sizeof(key));
+        kv.SetNum(key, g_iMarketCurrentPrice[weaponId]);
+    }
+
+    kv.Rewind();
+    kv.JumpToKey("metadata", true);
+    char mapName[PLATFORM_MAX_PATH];
+    GetCurrentMap(mapName, sizeof(mapName));
+    kv.SetString("last_map", mapName);
+    kv.SetNum("schema", 2);
+    kv.Rewind();
+    kv.ExportToFile(g_sMarketDataPath);
+    delete kv;
+}
+
+void Market_GetStorageKey(int weaponId, char[] key, int maxlen)
+{
+    strcopy(key, maxlen, g_sMarketWeaponClass[weaponId]);
+    ReplaceString(key, maxlen, "weapon_", "", false);
+}
+
+void Market_ApplyOpeningVariance()
+{
+    int variance = RoundToNearest(g_cvMarketMatchVariance.FloatValue);
+    if (variance <= 0)
+        return;
+
+    for (int weaponId = 0; weaponId < MARKET_WEAPON_COUNT; weaponId++)
+    {
+        int offset = GetRandomInt(-variance, variance);
+        float factor = 1.0 + float(offset) / 100.0;
+        int varied = RoundToNearest(float(g_iMarketCurrentPrice[weaponId]) * factor);
+        g_iMarketCurrentPrice[weaponId] = Market_ClampPrice(weaponId, varied);
+    }
+}
+
+int Market_ClampPrice(int weaponId, int price)
+{
+    float floorPrice = float(g_iMarketBasePrice[weaponId]) * g_cvMarketMinPriceRatio.FloatValue;
+    float ceilingPrice = float(g_iMarketBasePrice[weaponId]) * g_cvMarketMaxPriceRatio.FloatValue;
+    if (price < RoundToNearest(floorPrice))
+        price = RoundToNearest(floorPrice);
+    if (price > RoundToNearest(ceilingPrice))
+        price = RoundToNearest(ceilingPrice);
+    if (price < 1)
+        price = 1;
+    return price;
+}
+
+bool Market_IsPistol(int weaponId)
+{
+    return weaponId >= Market_DEagle && weaponId <= Market_Elite;
+}
+
+void Market_ApplyDemandCycle()
+{
+    float sensitivity = g_cvMarketMatchSensitivity.FloatValue / 100.0;
+    float maxChange = g_cvMarketMaxMatchChange.FloatValue / 100.0;
+
+    if (sensitivity <= 0.0 || maxChange <= 0.0)
+    {
+        for (int weaponId = 0; weaponId < MARKET_WEAPON_COUNT; weaponId++)
+            g_iMarketRoundSpend[weaponId] = 0;
+        return;
+    }
+
+    // Two separate pools reproduce the important Valve design: pistol demand
+    // cannot make the entire rifle/SMG/shotgun market unaffordable.
+    for (int market = 0; market < 2; market++)
+    {
+        int ids[MARKET_WEAPON_COUNT];
+        int count = 0;
+        int totalSpend = 0;
+
+        for (int weaponId = 0; weaponId < MARKET_WEAPON_COUNT; weaponId++)
+        {
+            bool pistol = Market_IsPistol(weaponId);
+            if ((market == 1) != pistol)
+                continue;
+
+            ids[count++] = weaponId;
+            totalSpend += g_iMarketRoundSpend[weaponId];
+        }
+
+        if (totalSpend <= 0)
+            continue;
+
+        // Descending spend order, followed by a 50%-of-market-spend split.
+        for (int i = 0; i < count - 1; i++)
+        {
+            for (int j = i + 1; j < count; j++)
+            {
+                if (g_iMarketRoundSpend[ids[j]] > g_iMarketRoundSpend[ids[i]])
+                {
+                    int swap = ids[i];
+                    ids[i] = ids[j];
+                    ids[j] = swap;
+                }
+            }
+        }
+
+        int cumulativeSpend = 0;
+        for (int position = 0; position < count; position++)
+        {
+            int weaponId = ids[position];
+            int spent = g_iMarketRoundSpend[weaponId];
+            float share = float(spent) / float(totalSpend);
+            float change = share * sensitivity;
+            if (change > maxChange)
+                change = maxChange;
+
+            // Items accounting for the higher-demand half of the pool rise;
+            // items below the 50% spend line fall. Unpurchased items stay level.
+            bool highDemand = cumulativeSpend < (totalSpend / 2);
+            float multiplier = highDemand ? (1.0 + change) : (1.0 - change);
+            int nextPrice = RoundToNearest(float(g_iMarketCurrentPrice[weaponId]) * multiplier);
+            g_iMarketCurrentPrice[weaponId] = Market_ClampPrice(weaponId, nextPrice);
+            cumulativeSpend += spent;
+        }
+    }
+
+    for (int weaponId = 0; weaponId < MARKET_WEAPON_COUNT; weaponId++)
+        g_iMarketRoundSpend[weaponId] = 0;
+}
+
+void Market_RecordPurchase(int client, int weaponId, int price)
+{
+    if (weaponId < 0 || weaponId >= MARKET_WEAPON_COUNT || price <= 0)
+        return;
+
+    float weight = 1.0;
+    if (client > 0 && client <= MaxClients && IsClientInGame(client) && IsFakeClient(client))
+        weight = g_cvMarketBotDemandWeight.FloatValue / 100.0;
+
+    int weightedSpend = RoundToNearest(float(price) * weight);
+    if (weightedSpend <= 0)
+        return;
+
+    g_iMarketRoundSpend[weaponId] += weightedSpend;
+    g_iMarketMatchSpend[weaponId] += weightedSpend;
+    g_iMarketDemand[weaponId]++;
+}
+
+void Market_Tick(float now)
+{
+    if (g_cvMarketDemandDecay != null && now >= g_fMarketNextDemandDecay)
+    {
+        for (int weaponId = 0; weaponId < MARKET_WEAPON_COUNT; weaponId++)
+        {
+            if (g_iMarketDemand[weaponId] > 0)
+                g_iMarketDemand[weaponId]--;
+        }
+        g_fMarketNextDemandDecay = now + g_cvMarketDemandDecay.FloatValue;
+    }
+
+    // Fallback for CSS:DM or other maps where round_start is not emitted.
+    if (g_cvMarketUpdateInterval != null && now >= g_fMarketNextUpdate)
+    {
+        Market_ApplyDemandCycle();
+        g_fMarketNextUpdate = now + g_cvMarketUpdateInterval.FloatValue;
+    }
+}
+
+int Market_GetPrice(int weaponId)
+{
+    if (weaponId < 0 || weaponId >= MARKET_WEAPON_COUNT)
+        return 0;
+    if (g_iMarketCurrentPrice[weaponId] <= 0)
+        g_iMarketCurrentPrice[weaponId] = g_iMarketBasePrice[weaponId];
+    return g_iMarketCurrentPrice[weaponId];
+}
+
 void Market_ResetClientState(int client)
 {
     g_bMarketInitialized[client] = false;
     g_bMarketInternalGive[client] = false;
+    g_bMarketPendingPurchase[client] = false;
+    g_iMarketPendingWeapon[client] = -1;
+    g_iMarketPendingPrice[client] = 0;
+    g_iMarketPendingOldEntRef[client] = INVALID_ENT_REFERENCE;
     g_iPurchasedWeaponCount[client] = 0;
     for (int i = 0; i < MARKET_MAX_OWNED_WEAPONS; i++)
     {
@@ -139,6 +453,10 @@ void Market_ResetClientState(int client)
 void Market_OnClientPutInServer(int client)
 {
     SDKHook(client, SDKHook_WeaponCanUse, Market_OnWeaponCanUse);
+    g_bMarketPendingPurchase[client] = false;
+    g_iMarketPendingWeapon[client] = -1;
+    g_iMarketPendingPrice[client] = 0;
+    g_iMarketPendingOldEntRef[client] = INVALID_ENT_REFERENCE;
 }
 
 void Market_InitializeClient(int client)
@@ -163,8 +481,10 @@ void Market_SetCash(int client, int amount)
     if (!IsValidClient(client) || !HasEntProp(client, Prop_Send, "m_iAccount"))
         return;
     int cap = (g_cvMarketCashCap != null) ? g_cvMarketCashCap.IntValue : 16000;
-    if (amount < 0) amount = 0;
-    if (amount > cap) amount = cap;
+    if (amount < 0)
+        amount = 0;
+    if (amount > cap)
+        amount = cap;
     SetEntProp(client, Prop_Send, "m_iAccount", amount);
 }
 
@@ -188,36 +508,16 @@ void Market_AwardKill(int client)
         PrintToChat(client, "\x04[MW2 Market]\x01 +$%d for the kill. Balance: $%d.", reward, Market_GetCash(client));
 }
 
-void Market_Tick(float now)
-{
-    if (g_cvMarketDemandDecay == null || now < g_fMarketNextDemandDecay)
-        return;
-
-    for (int i = 0; i < MARKET_WEAPON_COUNT; i++)
-    {
-        if (g_iMarketDemand[i] > 0)
-            g_iMarketDemand[i]--;
-    }
-    g_fMarketNextDemandDecay = now + g_cvMarketDemandDecay.FloatValue;
-}
-
-int Market_GetPrice(int weaponId)
-{
-    if (weaponId < 0 || weaponId >= MARKET_WEAPON_COUNT)
-        return 0;
-
-    float inflation = float(g_iMarketDemand[weaponId]) * g_cvMarketPriceStep.FloatValue;
-    if (inflation > g_cvMarketInflationCap.FloatValue)
-        inflation = g_cvMarketInflationCap.FloatValue;
-    return RoundToNearest(float(g_iMarketBasePrice[weaponId]) * (1.0 + inflation / 100.0));
-}
-
 void Market_ClearOwnedWeapons(int client)
 {
     if (client < 1 || client > MaxClients)
         return;
     g_iPurchasedWeaponCount[client] = 0;
     g_bMarketInternalGive[client] = false;
+    g_bMarketPendingPurchase[client] = false;
+    g_iMarketPendingWeapon[client] = -1;
+    g_iMarketPendingPrice[client] = 0;
+    g_iMarketPendingOldEntRef[client] = INVALID_ENT_REFERENCE;
     for (int i = 0; i < MARKET_MAX_OWNED_WEAPONS; i++)
     {
         g_iPurchasedWeaponEntRef[client][i] = INVALID_ENT_REFERENCE;
@@ -260,6 +560,8 @@ bool Market_StoreOwnedWeapon(int client, int weapon, int slot)
         return false;
     if (g_iPurchasedWeaponCount[client] >= MARKET_MAX_OWNED_WEAPONS)
         return false;
+    if (Market_IsOwnedWeaponEntity(client, weapon))
+        return true;
 
     int index = g_iPurchasedWeaponCount[client]++;
     g_iPurchasedWeaponEntRef[client][index] = EntIndexToEntRef(weapon);
@@ -277,6 +579,128 @@ bool Market_IsOwnedWeaponEntity(int client, int weapon)
     return false;
 }
 
+int Market_FindWeaponIdByClass(const char[] classname)
+{
+    char normalized[64];
+    strcopy(normalized, sizeof(normalized), classname);
+
+    if (GetFeatureStatus(FeatureType_Native, "CS_GetTranslatedWeaponAlias") == FeatureStatus_Available)
+    {
+        char translated[64];
+        CS_GetTranslatedWeaponAlias(classname, translated, sizeof(translated));
+        if (translated[0] != '\0')
+            strcopy(normalized, sizeof(normalized), translated);
+    }
+
+    ReplaceString(normalized, sizeof(normalized), "weapon_", "", false);
+
+    for (int i = 0; i < MARKET_WEAPON_COUNT; i++)
+    {
+        if (StrEqual(classname, g_sMarketWeaponClass[i], false))
+            return i;
+
+        char alias[32];
+        strcopy(alias, sizeof(alias), g_sMarketWeaponClass[i]);
+        ReplaceString(alias, sizeof(alias), "weapon_", "", false);
+        if (StrEqual(normalized, alias, false))
+            return i;
+    }
+    return -1;
+}
+
+int Market_FindInventoryWeapon(int client, int weaponId)
+{
+    if (!IsValidClient(client) || weaponId < 0 || weaponId >= MARKET_WEAPON_COUNT)
+        return -1;
+    if (!HasEntProp(client, Prop_Send, "m_hMyWeapons"))
+        return -1;
+
+    int size = GetEntPropArraySize(client, Prop_Send, "m_hMyWeapons");
+    for (int i = 0; i < size; i++)
+    {
+        int weapon = GetEntPropEnt(client, Prop_Send, "m_hMyWeapons", i);
+        if (weapon <= MaxClients || !IsValidEntity(weapon))
+            continue;
+
+        char classname[64];
+        if (!GetEntityClassname(weapon, classname, sizeof(classname)))
+            continue;
+        if (Market_FindWeaponIdByClass(classname) == weaponId)
+            return weapon;
+    }
+    return -1;
+}
+
+int Market_FindWeaponSlot(int weaponId)
+{
+    if (weaponId < 0 || weaponId >= MARKET_WEAPON_COUNT)
+        return -1;
+    return g_iMarketWeaponSlot[weaponId];
+}
+
+public Action CS_OnGetWeaponPrice(int client, const char[] weapon, int &price)
+{
+    int weaponId = Market_FindWeaponIdByClass(weapon);
+    if (weaponId < 0)
+        return Plugin_Continue;
+
+    // The CS:S buy menu asks the game for the weapon price; this forward changes
+    // that price before the game displays/charges it.
+    price = Market_GetPrice(weaponId);
+    return Plugin_Changed;
+}
+
+public Action CS_OnBuyCommand(int client, const char[] weapon)
+{
+    if (!IsValidClient(client))
+        return Plugin_Continue;
+
+    int weaponId = Market_FindWeaponIdByClass(weapon);
+    if (weaponId < 0)
+        return Plugin_Continue;
+
+    Market_InitializeClient(client);
+    g_bMarketPendingPurchase[client] = true;
+    g_iMarketPendingWeapon[client] = weaponId;
+    g_iMarketPendingPrice[client] = Market_GetPrice(weaponId);
+
+    int existingWeapon = Market_FindInventoryWeapon(client, weaponId);
+    g_iMarketPendingOldEntRef[client] = (existingWeapon > MaxClients)
+        ? EntIndexToEntRef(existingWeapon) : INVALID_ENT_REFERENCE;
+
+    // The game creates/equips the purchased entity after this forward returns.
+    // Claim it next frame so the pickup guard permits only this pending purchase.
+    RequestFrame(Market_FrameClaimPurchase, GetClientUserId(client));
+    return Plugin_Continue;
+}
+
+public void Market_FrameClaimPurchase(any userId)
+{
+    int client = GetClientOfUserId(userId);
+    if (!IsValidClient(client) || !g_bMarketPendingPurchase[client])
+        return;
+
+    int weaponId = g_iMarketPendingWeapon[client];
+    int paid = g_iMarketPendingPrice[client];
+    int oldRef = g_iMarketPendingOldEntRef[client];
+
+    g_bMarketPendingPurchase[client] = false;
+    g_iMarketPendingWeapon[client] = -1;
+    g_iMarketPendingPrice[client] = 0;
+    g_iMarketPendingOldEntRef[client] = INVALID_ENT_REFERENCE;
+
+    int weapon = Market_FindInventoryWeapon(client, weaponId);
+    if (weapon <= MaxClients || !IsValidEntity(weapon))
+        return;
+    if (EntIndexToEntRef(weapon) == oldRef)
+        return; // No new weapon entity: the native purchase did not complete.
+
+    if (!Market_StoreOwnedWeapon(client, weapon, Market_FindWeaponSlot(weaponId)))
+        return;
+
+    Market_RecordPurchase(client, weaponId, paid);
+}
+
 public Action Market_OnWeaponCanUse(int client, int weapon)
 {
     if (!IsValidClient(client) || weapon <= MaxClients || !IsValidEntity(weapon))
@@ -288,30 +712,17 @@ public Action Market_OnWeaponCanUse(int client, int weapon)
     if (!GetEntityClassname(weapon, classname, sizeof(classname)))
         return Plugin_Handled;
 
-    // Knife and objective C4 are the only free weapon entities.
+    // Knife and objective C4 remain native/free. The default CS:S buy commands
+    // remain enabled; all other inventory entries must be owned by this player.
     if (StrEqual(classname, "weapon_knife", false) || StrEqual(classname, "weapon_c4", false))
         return Plugin_Continue;
 
-    return Market_IsOwnedWeaponEntity(client, weapon) ? Plugin_Continue : Plugin_Handled;
-}
-
-public Action Market_BlockDefaultBuy(int client, const char[] command, int argc)
-{
-    if (!IsValidClient(client))
+    int weaponId = Market_FindWeaponIdByClass(classname);
+    if (weaponId >= 0 && g_bMarketPendingPurchase[client]
+        && weaponId == g_iMarketPendingWeapon[client])
         return Plugin_Continue;
 
-    PrintToChat(client, "\x04[MW2 Market]\x01 Use !buy for weapons or !ammo for ammunition. The standard CS:S buy menu is disabled.");
-    return Plugin_Handled;
-}
-
-int Market_FindWeaponIdByClass(const char[] classname)
-{
-    for (int i = 0; i < MARKET_WEAPON_COUNT; i++)
-    {
-        if (StrEqual(classname, g_sMarketWeaponClass[i], false))
-            return i;
-    }
-    return -1;
+    return Market_IsOwnedWeaponEntity(client, weapon) ? Plugin_Continue : Plugin_Handled;
 }
 
 bool Market_BuyWeapon(int client, int weaponId, bool quiet = false)
@@ -358,14 +769,28 @@ bool Market_BuyWeapon(int client, int weaponId, bool quiet = false)
 
     EquipPlayerWeapon(client, weapon);
     Market_SetCash(client, cash - price);
-    g_iMarketDemand[weaponId]++;
+    Market_RecordPurchase(client, weaponId, price);
 
     if (!quiet)
     {
-        PrintToChat(client, "\x04[MW2 Market]\x01 Purchased %s for $%d. New balance: $%d. Demand: %d.",
-            g_sMarketWeaponLabel[weaponId], price, Market_GetCash(client), g_iMarketDemand[weaponId]);
+        PrintToChat(client, "\x04[MW2 Market]\x01 Purchased %s for $%d. New balance: $%d.",
+            g_sMarketWeaponLabel[weaponId], price, Market_GetCash(client));
     }
     return true;
+}
+
+void Market_RecordPurchase(int client, int weaponId, int price)
+{
+    if (weaponId < 0 || weaponId >= MARKET_WEAPON_COUNT || price <= 0)
+        return;
+
+    int weightedSpend = price;
+    if (client > 0 && client <= MaxClients && IsClientInGame(client) && IsFakeClient(client))
+        weightedSpend = RoundToNearest(float(price) * g_cvMarketBotDemandWeight.FloatValue / 100.0);
+
+    g_iMarketDemand[weaponId]++;
+    if (weightedSpend > 0)
+        g_iMarketRoundSpend[weaponId] += weightedSpend;
 }
 
 bool Market_BuyByClass(int client, const char[] classname, bool quiet = true)
@@ -409,7 +834,7 @@ bool Market_RefillAmmo(int client)
     int cash = Market_GetCash(client);
     if (cash < price)
     {
-        PrintToChat(client, "\\x04[MW2 Market]\\x01 Ammo resupply costs $%d; your balance is $%d.", price, cash);
+        PrintToChat(client, "\x04[MW2 Market]\\x01 Ammo resupply costs $%d; your balance is $%d.", price, cash);
         return false;
     }
 
@@ -431,12 +856,12 @@ bool Market_RefillAmmo(int client)
 
     if (totalGiven <= 0)
     {
-        PrintToChat(client, "\\x04[MW2 Market]\\x01 Your primary and sidearm reserve ammo are already full, or you have no purchased guns.");
+        PrintToChat(client, "\x04[MW2 Market]\x01 Your primary and sidearm reserve ammo are already full, or you have no purchased guns.");
         return false;
     }
 
     Market_SetCash(client, cash - price);
-    PrintToChat(client, "\\x04[MW2 Market]\\x01 Ammo resupplied for $%d (%d rounds added). Balance: $%d.",
+    PrintToChat(client, "\x04[MW2 Market]\x01 Ammo resupplied for $%d (%d rounds added). Balance: $%d.",
         price, totalGiven, Market_GetCash(client));
     return true;
 }
