@@ -4,7 +4,7 @@ A Counter-Strike: Source (Source 1) gameplay project bringing MW2-style killstre
 
 ## Current development state
 
-The active development branch is `feature/v0.7.4-native-weapons-vsat-no-economy`. It is a stability pass built on v0.7.3-dev3. It remains experimental until tested in the Windows x64 CS:S listen server.
+The active development branch is `feature/v0.7.4-native-weapons-vsat-no-economy`. It is a stability pass built on v0.7.3-dev3. SourcePawn CI run #52324031315 compiled it with SourceMod 1.13.0-git7481: **0 errors, 208 warnings**. It remains experimental until tested in the Windows x64 CS:S listen server.
 
 ## v0.7.4 native gameplay stability pass
 

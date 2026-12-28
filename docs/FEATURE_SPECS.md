@@ -51,4 +51,4 @@
 
 ## Validation status
 
-v0.7.4-dev1 source changes are prepared but not yet CI-compiled or live-tested. Required validation: SourceMod 1.13 compile; native player weapon behavior; dropped pickup with full inventory; native bot weapon variety; unchanged money behavior; player/bot kill progression; bot reward use; radar visibility/expiry; free Engineer supply/services; Support Sniper rifle damage.
+v0.7.4-dev1 is **compile-verified** by GitHub Actions run #52324031315 using SourceMod 1.13.0-git7481: 0 errors, 208 warnings. It is not live-game-tested yet. Remaining validation: native player weapon behavior; dropped pickup with full inventory; native bot weapon variety; unchanged money behavior; player/bot kill progression; bot reward use; radar visibility/expiry; free Engineer supply/services; Support Sniper rifle damage.

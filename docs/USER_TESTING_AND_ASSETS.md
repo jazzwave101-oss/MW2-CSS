@@ -1,6 +1,6 @@
 # How to test v0.7.4 on the Windows x64 CS:S listen server
 
-v0.7.4-dev1 restores native CS:S weapon/economy behavior and adds a native-radar VSAT path. Treat it as experimental until the checks below pass in the target listen server.
+v0.7.4-dev1 restores native CS:S weapon/economy behavior and adds a native-radar VSAT path. The SourcePawn source is compile-verified by CI run #52324031315 (0 errors, 208 warnings); runtime behavior remains experimental until the checks below pass in the target listen server.
 
 ## 1. Install and clean old market settings
 

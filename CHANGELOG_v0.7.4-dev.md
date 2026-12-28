@@ -27,4 +27,4 @@
 
 ## Validation
 
-- Source edits are prepared; CI compile and Windows x64 listen-server tests are pending.
+- GitHub Actions run #52324031315 compiled with SourceMod 1.13.0-git7481: **0 errors, 208 warnings**. Windows x64 listen-server tests are still pending.
