@@ -264,6 +264,9 @@ ConVar g_cvEngineerTeamAmmoCooldown;
 ConVar g_cvDisableEngineAutobalance;
 ConVar g_cvNativeAutoBalance;
 ConVar g_cvNativeLimitTeams;
+bool g_bNativeBalanceCaptured;
+int g_iOriginalAutoBalance;
+int g_iOriginalLimitTeams;
 
 int g_iRole[MAXPLAYERS + 1];
 int g_iDoctrine[MAXPLAYERS + 1];
@@ -572,6 +575,12 @@ public void OnConfigsExecuted()
         return;
     if (g_cvNativeAutoBalance == null) g_cvNativeAutoBalance = FindConVar("mp_autoteambalance");
     if (g_cvNativeLimitTeams == null) g_cvNativeLimitTeams = FindConVar("mp_limitteams");
+    if (!g_bNativeBalanceCaptured)
+    {
+        g_iOriginalAutoBalance = (g_cvNativeAutoBalance != null) ? g_cvNativeAutoBalance.IntValue : 1;
+        g_iOriginalLimitTeams = (g_cvNativeLimitTeams != null) ? g_cvNativeLimitTeams.IntValue : 2;
+        g_bNativeBalanceCaptured = true;
+    }
     if (g_cvNativeAutoBalance != null) g_cvNativeAutoBalance.SetInt(0);
     if (g_cvNativeLimitTeams != null) g_cvNativeLimitTeams.SetInt(0);
     LogMessage("[CSS-MW2] Disabled native CS:S team autobalance and team-size limits for reinforcement stability.");
@@ -6657,6 +6666,14 @@ public Action Cmd_ReinforcementDiagnostics(int client, int args)
 
 public void OnPluginEnd()
 {
+    if (g_bNativeBalanceCaptured)
+    {
+        if (g_cvNativeAutoBalance != null && g_cvNativeAutoBalance.IntValue == 0)
+            g_cvNativeAutoBalance.SetInt(g_iOriginalAutoBalance);
+        if (g_cvNativeLimitTeams != null && g_cvNativeLimitTeams.IntValue == 0)
+            g_cvNativeLimitTeams.SetInt(g_iOriginalLimitTeams);
+        g_bNativeBalanceCaptured = false;
+    }
     for (int zone = 0; zone < MAX_ACTIVE_ZONES; zone++) g_bManagedZoneActive[zone] = false;
     if (g_hReinforcementManagerTimer != null)
     {
