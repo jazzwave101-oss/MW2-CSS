@@ -16,7 +16,7 @@ The current development branch is `feature/v0.7.3-native-buy-team-ammo-engineer-
 - **Engineer dispenser:** the Engineer can deploy a TF2 Level 3 dispenser from the shared `!ks` menu. It heals, restores armor and supplies reserve ammo to nearby teammates.
 - **No keybind setup:** `!help` now lists the actual in-game controls and menu actions. It no longer recommends F-key or mouse-side-button binds.
 
-The v0.7.3 SourcePawn changes still need a fresh CI compile and listen-server playtest. See `CHANGELOG_v0.7.3-dev.md` and `docs/USER_TESTING_AND_ASSETS.md`.
+The v0.7.3 SourcePawn compile passed in GitHub Actions run #37 with 0 errors and 229 warnings; listen-server gameplay verification is still pending. See `CHANGELOG_v0.7.3-dev.md` and `docs/USER_TESTING_AND_ASSETS.md`.
 
 ## v0.7.2 foundation
 
