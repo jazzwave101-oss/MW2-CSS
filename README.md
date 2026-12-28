@@ -14,7 +14,7 @@ The latest gameplay work is on branch feature/v0.7.1-hud-market-live-reinforceme
 - **Local Dynamic Weapon Pricing:** separate pistol and non-pistol markets learn from prior-round spend. Popular weapons rise, lower-demand alternatives fall; prices are persisted between maps.
 - **Random match openings:** every map receives a small price variation, with floor/ceiling limits and smoothed demand response.
 - **Live-round reinforcements:** newly-called bots are explicitly respawned during an active round when needed; duplicate-safe loadout queuing prevents double purchases.
-- **TF2 Level 3 sentry combat:** 216 health, visible-enemy targeting, idle scanning, smooth tracking, 16-damage minigun fire and guided rocket volleys.
+- **TF2 Level 3 sentry combat:** 216 health, visible-enemy targeting, idle scanning, smooth tracking, 16-damage minigun fire, guided rockets, finite ammo and an Engineer rearm command.
 - The TF2 visual model remains optional local content. The default CS:S/HL2 turret visual is retained as a fallback.
 
 See docs/V0.7.1_GAMEPLAY.md, docs/USER_TESTING_AND_ASSETS.md and CHANGELOG_v0.7.1-dev.md.
