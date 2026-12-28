@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.3-dev2"
+#define PLUGIN_VERSION "0.7.3-dev3"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -2356,9 +2356,23 @@ public Action Timer_ApplyLoadout(Handle timer, any userId)
         AssignRoleFromPlayerSkin(client, false);
     if (GetClientRole(client) == Role_None)
     {
-        if (!IsFakeClient(client))
+        if (IsFakeClient(client))
+        {
+            int team = GetClientTeam(client);
+            if (team == TEAM_CT)
+                g_iRole[client] = GetRandomInt(Role_Soldier, Role_Medic);
+            else if (team == TEAM_T)
+                g_iRole[client] = GetRandomInt(Role_Heavy, Role_Scout);
+            else
+                return Plugin_Stop;
+
+            LogMessage("[CSS-MW2] Assigned fallback role %d to bot %N because its player model did not map to a role.", g_iRole[client], client);
+        }
+        else
+        {
             ShowClassMenu(client);
-        return Plugin_Stop;
+            return Plugin_Stop;
+        }
     }
 
     // Remove CS:S/default loadout weapons as soon as a role is detected,
@@ -2382,7 +2396,10 @@ public Action Timer_ApplyLoadout(Handle timer, any userId)
     Market_InitializeClient(client);
     ApplyRoleLoadout(client);
     if (IsFakeClient(client))
+    {
         Market_EquipBotRole(client, GetClientRole(client));
+        g_fManagedBotNextKillstreak[client] = GetGameTime() + GetRandomFloat(5.0, 10.0);
+    }
     ApplySpawnPassives(client);
     return Plugin_Stop;
 }
@@ -2632,17 +2649,15 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
     if (IsValidClient(attacker) && IsValidClient(victim) && attacker != victim
         && GetClientTeam(attacker) != GetClientTeam(victim))
     {
-        bool attackerParticipates = !IsFakeClient(attacker) || g_bManagedBot[attacker];
-        bool victimParticipates = !IsFakeClient(victim) || g_bManagedBot[victim];
-        if (attackerParticipates && victimParticipates)
-        {
-            AwardConventionalKill(attacker);
-            Market_AwardKill(attacker);
-            if (g_iDoctrine[attacker] == Doctrine_Support && GetClientRole(attacker) == Role_Sniper)
-                GiveSniperCash(attacker, 1000, "enemy kill");
-            AwardWarCredits(attacker, 1);
-            AwardAssistCredits(victim, attacker);
-        }
+        // Ordinary bot_quota clients are real match participants too. The old
+        // filter ignored their deaths unless they were our MW2R_ reinforcements,
+        // so human players never earned progress by killing normal CS:S bots.
+        AwardConventionalKill(attacker);
+        Market_AwardKill(attacker);
+        if (g_iDoctrine[attacker] == Doctrine_Support && GetClientRole(attacker) == Role_Sniper)
+            GiveSniperCash(attacker, 1000, "enemy kill");
+        AwardWarCredits(attacker, 1);
+        AwardAssistCredits(victim, attacker);
     }
     ClearDamageForVictim(victim);
 }
@@ -5745,6 +5760,39 @@ public Action Timer_ReinforcementManager(Handle timer)
                 g_fManagedBotNextKillstreak[client] = now + 2.0;
         }
     }
+
+    // Normal bot_quota clients are not managed reinforcements, but they still
+    // earn killstreak stock/War Credits and must spend those rewards. Run the
+    // same combat-aware reward logic without applying reinforcement expiry.
+    for (int bot = 1; bot <= MaxClients; bot++)
+    {
+        if (!IsClientInGame(bot) || !IsFakeClient(bot) || g_bManagedBot[bot]
+            || !IsPlayerAlive(bot))
+            continue;
+
+        int role = GetClientRole(bot);
+        if (role == Role_None)
+            continue;
+
+        if (g_iDoctrine[bot] == Doctrine_Conventional
+            && now >= g_fManagedBotNextKillstreak[bot])
+        {
+            if (ActivateManagedBotKillstreak(bot))
+                g_fManagedBotNextKillstreak[bot] = now + 18.0;
+            else
+                g_fManagedBotNextKillstreak[bot] = now + 2.0;
+        }
+        else if (g_iDoctrine[bot] == Doctrine_Support
+            && GetSupportTierForCredits(g_iWarCredits[bot][role]) >= 2
+            && now >= g_fSupportCooldown[bot])
+        {
+            if (ActivateManagedBotSupport(bot, role))
+                g_fSupportCooldown[bot] = now + SUPPORT_COOLDOWN;
+            else
+                g_fSupportCooldown[bot] = now + 3.0;
+        }
+    }
+
     return Plugin_Continue;
 }
 
@@ -5793,11 +5841,11 @@ bool GetManagedBotCombatPoint(int bot, int role, float point[3])
 
 bool ActivateManagedBotKillstreak(int bot)
 {
-    if (!IsValidClient(bot, true) || !g_bManagedBot[bot]
+    if (!IsValidClient(bot, true) || !IsFakeClient(bot)
         || g_iDoctrine[bot] != Doctrine_Conventional)
         return false;
 
-    int role = g_iManagedBotRole[bot];
+    int role = GetClientRole(bot);
     if (role == Role_None)
         return false;
 
@@ -5829,8 +5877,8 @@ bool ActivateManagedBotKillstreak(int bot)
 
 bool ActivateManagedBotSupport(int bot, int role)
 {
-    if (!IsValidClient(bot, true) || !g_bManagedBot[bot]
-        || g_iDoctrine[bot] != Doctrine_Support)
+    if (!IsValidClient(bot, true) || !IsFakeClient(bot)
+        || g_iDoctrine[bot] != Doctrine_Support || GetClientRole(bot) != role)
         return false;
 
     float now = GetGameTime();
@@ -6437,6 +6485,32 @@ public Action Cmd_ReinforcementDiagnostics(int client, int args)
     PrintToChat(client, "\x04[MW2]\x01 Bots: quota=%d mode=%s | humans=%d ordinary/managed bots=%d/%d | managed active=%d pending=%d | slots=%d/%d.",
         quota, quotaMode, humans, ordinaryBots - CountManagedBots(), CountManagedBots(), CountManagedBots(),
         g_bReinforcementPending ? g_iPendingReinforcementRemaining : 0, GetClientCount(false), MaxClients);
+
+    int alive = 0, missingPrimary = 0, unmapped = 0, noProgressDoctrines = 0;
+    for (int bot = 1; bot <= MaxClients; bot++)
+    {
+        if (!IsClientInGame(bot) || !IsFakeClient(bot))
+            continue;
+        int role = GetClientRole(bot);
+        if (role == Role_None)
+            unmapped++;
+        if (g_iDoctrine[bot] == Doctrine_None)
+            noProgressDoctrines++;
+        if (!IsPlayerAlive(bot))
+            continue;
+        alive++;
+        if (GetPlayerWeaponSlot(bot, 0) <= MaxClients)
+            missingPrimary++;
+        char roleName[48], doctrineName[32];
+        GetRoleName(role, roleName, sizeof(roleName));
+        GetDoctrineName(g_iDoctrine[bot], doctrineName, sizeof(doctrineName));
+        LogMessage("[CSS-MW2] Bot %N | role=%s doctrine=%s alive=%d primary=%d secondary=%d kills=%.1f | conventional stock=%d/%d/%d",
+            bot, roleName, doctrineName, IsPlayerAlive(bot),
+            GetPlayerWeaponSlot(bot, 0), GetPlayerWeaponSlot(bot, 1), g_fKillProgress[bot],
+            g_iRewardStock[bot][role][0], g_iRewardStock[bot][role][1], g_iRewardStock[bot][role][2]);
+    }
+    PrintToChat(client, "\x04[MW2]\x01 Bot audit: alive=%d | missing primary=%d | unmapped role=%d | no doctrine=%d. Per-bot details are in the server console/log.",
+        alive, missingPrimary, unmapped, noProgressDoctrines);
     return Plugin_Handled;
 }
 
