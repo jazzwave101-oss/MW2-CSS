@@ -1,50 +1,56 @@
 # Feature specifications and implementation status
 
-Status labels: **Built** means code is present and compiles; **Live-tested** means it has been exercised in the target CS:S server. v0.7.0 is currently compile-verified but not live-gameplay-verified.
+Status labels: **Built** means code is present and compiles; **Live-tested** means it has been exercised in the target CS:S server. v0.7.1 is compile-verified but not yet live-gameplay-verified.
 
-## Demand-based weapon economy — built
+## Native buy HUD and dynamic weapon economy — built
 
-- Players purchase all primary weapons, sidearms and grenades through `!buy`.
-- Standard CS:S buy commands and unpurchased pickup entities are blocked.
-- Prices rise with global weapon demand and decay over time.
-- Ammo resupply is available via `!ammo`.
-- Knife, objective C4, armour and CT defuser remain free.
-- Live testing still needed for inventory replacement, ammo limits and other plugins that may grant weapons.
+- Standard CS:S buy menu is enabled.
+- CS_OnGetWeaponPrice overrides the weapon price lookup; CS_OnBuyCommand tracks purchased entities.
+- The catalogue includes 27 firearms and grenade types.
+- Server-local pistol and non-pistol demand pools mimic the main behavior of Valve's retired Dynamic Weapon Pricing.
+- Prices change at round start, use small randomized map openings and persist between maps.
+- A timed fallback supports roundless maps.
+- A true cross-server worldwide market needs an external aggregation service; Valve's original feed cannot be queried.
+- Live testing still needed for HUD display, account deductions, buy-zone/time checks, ammo and entity claims.
 
 ## Bot killstreaks and doctrines — built
 
 - Managed bots participate in kill progress, reward stock and Support War Credit logic.
 - Bots choose Conventional or Support doctrine on initial deployment.
 - Conventional bots use their highest available stocked reward from slots 1–3.
-- Support bots use a role-specific ability when they reach tier 2, respecting the Support cooldown.
-- Bots buy their reinforcement weapons from the market.
+- Support bots use a role-specific ability when they reach tier 2, respecting cooldowns.
+- Bots buy their reinforcement weapons through the market.
 - Live testing still needed for target selection, affordability and behavior on crowded servers.
 
-## Reinforcement lifetime — built
+## Reinforcement insertion and lifetime — built
 
 - Managed CS:S reinforcement bots last 180 seconds by default.
 - Active squads and pending deployments survive ordinary round transitions.
-- Expiry uses each bot's existing lifetime timestamp.
+- Newly called bots can be explicitly respawned during an active round.
+- Spawn loadout application is protected against duplicate manager/event calls.
 - Map end and plugin unload still clean up plugin-owned entities and bots.
-- Live testing still needed across several round transitions and map changes.
+- Live testing still needed for clutch insertions, team balance, spawn placement and expiry.
 
-## Death progression — built in the v0.6 baseline
+## TF2 Level 3 sentry — initial behavior port built
 
-- Death halves accumulated kill progress instead of resetting it to zero.
-- Earned reward stock and War Credits are not removed by that half-progress penalty.
-- Progress carries through ordinary round transitions.
+- Dedicated Level 3 controller separate from the field turret and APC.
+- Nearest visible enemy targeting, idle ±50-degree sweep and smooth tracking.
+- 16-damage minigun at 0.10-second interval.
+- 20 guided rockets, 100 damage, 180-unit blast radius, three-second cadence.
+- 216 health and 1100-unit target range.
+- Current visual fallback is CS:S/HL2. Optional TF2 model path is available through the existing sentry model convar.
+- Construction/upgrade animation, pose-parameter turret-head rotation, muzzle attachments, finite shell resupply/wrench, Wrangler shield and sapper behavior remain future improvements.
 
-## TF2 Skeleton-inspired vehicle behavior — initial adapter built
+## TF2 Skeleton — source audited, gameplay implementation planned
 
-- The APC uses nearby-enemy reacquisition and short pursuit windows, returns to its saved destination after losing a target, and fires while moving.
-- Bombers bias their approach toward enemy clusters near the selected strike point.
-- This is a SourcePawn behavior recreation, not a native TF2 Skeleton entity import.
-- Live tuning, optional model/animation import and further collision/path behavior remain future work.
+Valve's public TF2 source has been inspected. Normal Skeleton: 50 HP, 300 run speed, 50 range/30 damage melee and 0.8–1.2 second attacks; Mini Skeleton: 0.5 scale, 40 range/20 damage; a normal Skeleton death spawns three minis. The source uses TF2 NextBot/nav mesh, so the first CS:S adaptation will use native CS:S bots for real navmesh movement and custom melee behavior.
 
-## Native TF2 assets and entities — planned
+## TF2 assets and native entities — planned
 
-The Source 1 CS:S game DLL does not contain TF2's native Skeleton class. TF2 model/material content must be validated locally and is not included in this repository. Deeper native behavior requires a separate Windows x64 extension/gamedata effort.
+- TF2 assets require companion files, materials, shaders and client download configuration; no Valve binaries are committed.
+- CS:S does not automatically contain TF2's tf_zombie or obj_sentrygun server entity class.
+- The Monster extension is an independent native workstream and remains opt-in until its Windows x64 ABI, gamedata and detours are verified.
 
 ## Validation discipline
 
-A successful SourcePawn compile is not proof of correct gameplay. Treat the v0.7.0 development build as experimental until market purchases, weapon pickup restrictions, bots, reinforcements and vehicle behavior are confirmed in the actual CS:S listen server.
+A successful SourcePawn compile is not proof of correct gameplay. Treat the v0.7.1 development build as experimental until HUD pricing, purchases, bot respawns, sentry behavior and cross-round expiry are confirmed in the actual CS:S listen server.
