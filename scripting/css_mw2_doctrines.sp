@@ -162,6 +162,7 @@ enum ManagedAssetType
     Asset_None = 0,
     Asset_APC,
     Asset_Sentry,
+    Asset_Dispenser,
     Asset_Chopper,
     Asset_Gunship,
     Asset_Rocket,
@@ -254,6 +255,15 @@ ConVar g_cvSentry3RearmShells;
 ConVar g_cvSentry3RearmRockets;
 ConVar g_cvSentry3RearmCost;
 ConVar g_cvSentry3RearmDistance;
+ConVar g_cvDispenserModel;
+ConVar g_cvDispenserHealth;
+ConVar g_cvDispenserRadius;
+ConVar g_cvDispenserHealPerTick;
+ConVar g_cvDispenserArmorPerTick;
+ConVar g_cvDispenserAmmoInterval;
+ConVar g_cvDispenserLifetime;
+ConVar g_cvDispenserDeployCost;
+ConVar g_cvDispenserCooldown;
 
 int g_iRole[MAXPLAYERS + 1];
 int g_iDoctrine[MAXPLAYERS + 1];
@@ -271,6 +281,7 @@ float g_fLastHeavyBlast[MAXPLAYERS + 1];
 float g_fSupportCooldown[MAXPLAYERS + 1];
 float g_fDamageBoostUntil[MAXPLAYERS + 1];
 float g_fWarMachineNextShot[MAXPLAYERS + 1];
+float g_fNextDispenserDeploy[MAXPLAYERS + 1];
 float g_fSpeedBuffUntil[MAXPLAYERS + 1];
 float g_fNextMedicAura[MAXPLAYERS + 1];
 float g_fScoutRageUntil[MAXPLAYERS + 1];
@@ -288,12 +299,15 @@ int g_iExplosionSprite = -1;
 int g_iAPCTracerSprite = -1;
 int g_iAPCModelIndex = 0;
 int g_iSentryModelIndex = 0;
+int g_iDispenserModelIndex = 0;
 int g_iChopperModelIndex = 0;
+bool g_bTF2SentryModelActive;
 int g_iGunshipModelIndex = 0;
 int g_iRocketModelIndex = 0;
 int g_iGrenadeModelIndex = 0;
 char g_sAPCModel[PLATFORM_MAX_PATH];
 char g_sSentryModel[PLATFORM_MAX_PATH];
+char g_sDispenserModel[PLATFORM_MAX_PATH];
 char g_sChopperModel[PLATFORM_MAX_PATH];
 char g_sGunshipModel[PLATFORM_MAX_PATH];
 char g_sRocketModel[PLATFORM_MAX_PATH];
@@ -329,6 +343,7 @@ float g_fManagedAssetSentryBaseYaw[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetSentryYaw[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetSentryPitch[MW2_MAX_ASSET_ENTS];
 int g_iManagedAssetSentrySweepDirection[MW2_MAX_ASSET_ENTS];
+float g_fManagedAssetSentryNextService[MW2_MAX_ASSET_ENTS];
 Handle g_hManagedAssetTimer;
 bool g_bPendingSupportAPCTarget[MAXPLAYERS + 1];
 
@@ -445,7 +460,7 @@ public void OnPluginStart()
     g_cvSkinRoleMap[6] = CreateConVar("sm_cssmw2_skin_t_leet_role", "7", "Role for T Leet skin: 5 Heavy, 6 Demoman, 7 Engineer, 8 Scout.", FCVAR_NONE, true, 5.0, true, 8.0);
     g_cvSkinRoleMap[7] = CreateConVar("sm_cssmw2_skin_t_phoenix_role", "8", "Role for T Phoenix skin: 5 Heavy, 6 Demoman, 7 Engineer, 8 Scout.", FCVAR_NONE, true, 5.0, true, 8.0);
     g_cvAPCModel = CreateConVar("sm_cssmw2_model_apc", "models/props_vehicles/apc001.mdl", "APC convoy model; CS:S Compound APC model path.");
-    g_cvSentryModel = CreateConVar("sm_cssmw2_model_sentry", "models/combine_turrets/floor_turret.mdl", "Dedicated HL2 Combine floor turret model for Engineer sentries; install model and materials.");
+    g_cvSentryModel = CreateConVar("sm_cssmw2_model_sentry", "models/buildables/sentry3.mdl", "TF2 Level 3 sentry model; falls back to the HL2 floor turret if local TF2 model files are unavailable.");
     g_cvChopperModel = CreateConVar("sm_cssmw2_model_chopper", "models/combine_helicopter.mdl", "HL2 Combine Helicopter model path; copy HL2 assets into cstrike/models.");
     g_cvGunshipModel = CreateConVar("sm_cssmw2_model_gunship", "models/gunship.mdl", "HL2 Combine Gunship model path; copy HL2 assets into cstrike/models.");
     g_cvRocketModel = CreateConVar("sm_cssmw2_model_rocket", "models/weapons/w_missile.mdl", "HL2 RPG missile world model path; may be replaced with a compatible TF2 projectile model.");
@@ -472,7 +487,16 @@ public void OnPluginStart()
     g_cvSentry3RearmShells = CreateConVar("sm_cssmw2_sentry3_rearm_shells", "40", "Shells restored by one Engineer rearm action.", FCVAR_NONE, true, 1.0, true, 200.0);
     g_cvSentry3RearmRockets = CreateConVar("sm_cssmw2_sentry3_rearm_rockets", "8", "Rockets restored by one Engineer rearm action.", FCVAR_NONE, true, 0.0, true, 20.0);
     g_cvSentry3RearmCost = CreateConVar("sm_cssmw2_sentry3_rearm_cost", "300", "Market cash cost for one nearby Level 3 sentry rearm.", FCVAR_NONE, true, 0.0, true, 5000.0);
-    g_cvSentry3RearmDistance = CreateConVar("sm_cssmw2_sentry3_rearm_distance", "220.0", "Maximum distance for the Engineer sentry rearm action.", FCVAR_NONE, true, 64.0, true, 1000.0);
+    g_cvSentry3RearmDistance = CreateConVar("sm_cssmw2_sentry3_rearm_distance", "220.0", "Legacy compatibility setting; hit an allied sentry with a knife or bullets to service it.", FCVAR_NONE, true, 64.0, true, 1000.0);
+    g_cvDispenserModel = CreateConVar("sm_cssmw2_model_dispenser", "models/buildables/dispenser_lvl3.mdl", "TF2 Level 3 Engineer dispenser model; requires local model and material files.");
+    g_cvDispenserHealth = CreateConVar("sm_cssmw2_dispenser_health", "300.0", "Engineer dispenser health.", FCVAR_NONE, true, 50.0, true, 2000.0);
+    g_cvDispenserRadius = CreateConVar("sm_cssmw2_dispenser_radius", "320.0", "Radius of the Engineer dispenser's healing and ammo aura.", FCVAR_NONE, true, 64.0, true, 1000.0);
+    g_cvDispenserHealPerTick = CreateConVar("sm_cssmw2_dispenser_heal", "8", "Health restored per second to each nearby teammate.", FCVAR_NONE, true, 1.0, true, 50.0);
+    g_cvDispenserArmorPerTick = CreateConVar("sm_cssmw2_dispenser_armor", "4", "Armor restored per second to each nearby teammate.", FCVAR_NONE, true, 0.0, true, 25.0);
+    g_cvDispenserAmmoInterval = CreateConVar("sm_cssmw2_dispenser_ammo_interval", "1.0", "Seconds between dispenser reserve-ammo top-ups.", FCVAR_NONE, true, 0.25, true, 10.0);
+    g_cvDispenserLifetime = CreateConVar("sm_cssmw2_dispenser_lifetime", "180.0", "Lifetime of a deployed Engineer dispenser.", FCVAR_NONE, true, 15.0, true, 900.0);
+    g_cvDispenserDeployCost = CreateConVar("sm_cssmw2_dispenser_deploy_cost", "1200", "Market cash cost to deploy an Engineer dispenser.", FCVAR_NONE, true, 0.0, true, 10000.0);
+    g_cvDispenserCooldown = CreateConVar("sm_cssmw2_dispenser_cooldown", "45.0", "Seconds between Engineer dispenser deployments.", FCVAR_NONE, true, 1.0, true, 300.0);
     g_cvBotQuotaMode = FindConVar("bot_quota_mode");
     g_cvBotQuota = FindConVar("bot_quota");
 
@@ -488,8 +512,6 @@ public void OnPluginStart()
     RegConsoleCmd("sm_mw2help", Cmd_Help, "Alias for sm_kshelp.");
     RegConsoleCmd("sm_mw2_botdiag", Cmd_ReinforcementDiagnostics, "Show CS:S native bot reinforcement status.");
     RegConsoleCmd("sm_mw2_npcdiag", Cmd_HL2NPCDiagnostics, "Show optional HL2 NPC extension and managed NPC status.");
-    RegConsoleCmd("sm_warfire", Cmd_WarFire, "Fire one of the five manual Scout War Machine explosive rounds.");
-    RegConsoleCmd("sm_sentryrearm", Cmd_SentryRearm, "Engineer: rearm a nearby allied Level 3 sentry.");
 
     RegConsoleCmd("say", Cmd_Say);
     RegConsoleCmd("say_team", Cmd_Say);
@@ -598,6 +620,7 @@ void ResetClientState(int client)
     g_fSupportCooldown[client] = 0.0;
     g_fDamageBoostUntil[client] = 0.0;
     g_fWarMachineNextShot[client] = 0.0;
+    g_fNextDispenserDeploy[client] = 0.0;
     g_fSpeedBuffUntil[client] = 0.0;
     g_fNextMedicAura[client] = 0.0;
     g_fScoutRageUntil[client] = 0.0;
