@@ -781,10 +781,10 @@ void GetRoleName(int role, char[] buffer, int maxlen)
 {
     switch (role)
     {
-        case Role_Soldier: strcopy(buffer, maxlen, "Soldier");
+        case Role_Soldier: strcopy(buffer, maxlen, "SEAL");
         case Role_Pyro: strcopy(buffer, maxlen, "Pyro");
-        case Role_Sniper: strcopy(buffer, maxlen, "Sniper");
-        case Role_Medic: strcopy(buffer, maxlen, "Medic");
+        case Role_Sniper: strcopy(buffer, maxlen, "SAS");
+        case Role_Medic: strcopy(buffer, maxlen, "GIGN");
         case Role_Heavy: strcopy(buffer, maxlen, "Heavy");
         case Role_Demoman: strcopy(buffer, maxlen, "Demoman");
         case Role_Engineer: strcopy(buffer, maxlen, "Engineer");
@@ -807,12 +807,12 @@ void GetSupportTreeName(int role, char[] buffer, int maxlen)
 {
     switch (role)
     {
-        case Role_Soldier: strcopy(buffer, maxlen, "Trolldier");
+        case Role_Soldier: strcopy(buffer, maxlen, "SEAL Assault Support");
         case Role_Pyro: strcopy(buffer, maxlen, "Pybro");
-        case Role_Sniper: strcopy(buffer, maxlen, "Recon Spotter");
-        case Role_Medic: strcopy(buffer, maxlen, "Field Medic");
-        case Role_Heavy: strcopy(buffer, maxlen, "Fat Scout");
-        case Role_Demoman: strcopy(buffer, maxlen, "Demoknight");
+        case Role_Sniper: strcopy(buffer, maxlen, "SAS Air Support");
+        case Role_Medic: strcopy(buffer, maxlen, "GIGN Field Medic");
+        case Role_Heavy: strcopy(buffer, maxlen, "Arctic Demoknight");
+        case Role_Demoman: strcopy(buffer, maxlen, "Guerilla Fat Scout");
         case Role_Engineer: strcopy(buffer, maxlen, "Battle Engineer");
         case Role_Scout: strcopy(buffer, maxlen, "SMG Scout");
         default: strcopy(buffer, maxlen, "Support");
@@ -827,10 +827,10 @@ void GetConventionalRewardName(int role, int slot, char[] buffer, int maxlen)
         {
             switch (slot)
             {
-                case 0: strcopy(buffer, maxlen, "Combat Recon Sweep");
+                case 0: strcopy(buffer, maxlen, "Assault APC");
                 case 1: strcopy(buffer, maxlen, "Precision Airstrike");
                 case 2: strcopy(buffer, maxlen, "Attack Helicopter Run");
-                case 3: strcopy(buffer, maxlen, "GIGN Flash Team");
+                case 3: strcopy(buffer, maxlen, "SEAL M4A1 Reinforcements");
             }
         }
         case Role_Pyro:
@@ -847,9 +847,9 @@ void GetConventionalRewardName(int role, int slot, char[] buffer, int maxlen)
         {
             switch (slot)
             {
-                case 0: strcopy(buffer, maxlen, "Target Acquisition");
+                case 0: strcopy(buffer, maxlen, "Hunter-Killer Strike");
                 case 1: strcopy(buffer, maxlen, "High-Precision Strike");
-                case 2: strcopy(buffer, maxlen, "Hunter-Killer Shot");
+                case 2: strcopy(buffer, maxlen, "Level 3 Sentry Deployment");
                 case 3: strcopy(buffer, maxlen, "SAS Shotgun Team");
             }
         }
@@ -860,7 +860,7 @@ void GetConventionalRewardName(int role, int slot, char[] buffer, int maxlen)
                 case 0: strcopy(buffer, maxlen, "Medical Field");
                 case 1: strcopy(buffer, maxlen, "Combat Stim Package");
                 case 2: strcopy(buffer, maxlen, "Team Overheal");
-                case 3: strcopy(buffer, maxlen, "SEALS M4A1 Reinforcements");
+                case 3: strcopy(buffer, maxlen, "GIGN Shield Reinforcements");
             }
         }
         case Role_Heavy:
@@ -888,7 +888,7 @@ void GetConventionalRewardName(int role, int slot, char[] buffer, int maxlen)
             switch (slot)
             {
                 case 0: strcopy(buffer, maxlen, "Sentry Beacon");
-                case 1: strcopy(buffer, maxlen, "Level 3 Sentry Deployment");
+                case 1: strcopy(buffer, maxlen, "Tactical Invisibility");
                 case 2: strcopy(buffer, maxlen, "Emergency Recall");
                 case 3: strcopy(buffer, maxlen, "Elite Crew M249 Team");
             }
@@ -897,9 +897,9 @@ void GetConventionalRewardName(int role, int slot, char[] buffer, int maxlen)
         {
             switch (slot)
             {
-                case 0: strcopy(buffer, maxlen, "Detection Beacon");
-                case 1: strcopy(buffer, maxlen, "Scout Frenzy");
-                case 2: strcopy(buffer, maxlen, "War Machine");
+                case 0: strcopy(buffer, maxlen, "Tactical C4 Distribution");
+                case 1: strcopy(buffer, maxlen, "War Machine");
+                case 2: strcopy(buffer, maxlen, "CT Primary Ammo Blackout");
                 case 3: strcopy(buffer, maxlen, "Phoenix Antlion Guardian");
             }
         }
@@ -913,14 +913,14 @@ void GetConventionalRewardDescription(int role, int slot, char[] buffer, int max
     {
         switch (role)
         {
-            case Role_Soldier: strcopy(buffer, maxlen, "Calls in two 300-HP GIGN reinforcement bots using native CS:S weapon selection.");
+            case Role_Soldier: strcopy(buffer, maxlen, "Calls in two 300-HP SEAL reinforcement bots equipped with M4A1 rifles.");
             case Role_Pyro: strcopy(buffer, maxlen, "Calls in three 300-HP GSG-9 reinforcement bots using native CS:S weapon selection.");
             case Role_Sniper: strcopy(buffer, maxlen, "Calls in two 300-HP SAS reinforcement bots using native CS:S weapon selection.");
-            case Role_Medic: strcopy(buffer, maxlen, "Calls in two 300-HP SEALS reinforcement bots using native CS:S weapon selection.");
+            case Role_Medic: strcopy(buffer, maxlen, "Calls in two 300-HP GIGN reinforcement bots equipped with the shield-mod weapon slot; the shield plugin is a separate client/server dependency.");
             case Role_Heavy: strcopy(buffer, maxlen, "Calls in two 300-HP Arctic Avengers reinforcement bots using native CS:S weapon selection.");
             case Role_Demoman: strcopy(buffer, maxlen, "Unleashes 15 classic HL2 zombies with 300 HP each; hostile to CT players. Requires NPCs-in-CS:S on Linux.");
             case Role_Engineer: strcopy(buffer, maxlen, "Calls in two 300-HP Elite Crew reinforcement bots using native CS:S weapon selection.");
-            case Role_Scout: strcopy(buffer, maxlen, "Calls in one 300-HP HL2 Antlion Guard allied to T and hostile to CT. Requires NPCs-in-CS:S on Linux.");
+            case Role_Scout: strcopy(buffer, maxlen, "Calls in one 1000-HP HL2 Antlion Guard allied to T and hostile to CT. Requires NPCs-in-CS:S on Linux; unavailable on the current Windows setup.");
             default: strcopy(buffer, maxlen, "Calls in a skin-matched reinforcement unit.");
         }
         return;
@@ -932,8 +932,8 @@ void GetConventionalRewardDescription(int role, int slot, char[] buffer, int max
         {
             switch (slot)
             {
-                case 0: strcopy(buffer, maxlen, "Sweeps a wide area and reports nearby enemy positions to your team.");
-                case 1: strcopy(buffer, maxlen, "Select a bombsite or crosshair point for a Combine Gunship rocket strike.");
+                case 0: strcopy(buffer, maxlen, "Call a mobile APC from the SEAL spawn; it drops into the spawn area, then drives toward the selected position and engages enemies.");
+                case 1: strcopy(buffer, maxlen, "Select a bombsite or crosshair point for a Combine Gunship precision rocket strike.");
                 case 2: strcopy(buffer, maxlen, "A Combine Helicopter strafes the target and drops a 12-bomb sweep across the area.");
             }
         }
@@ -950,9 +950,9 @@ void GetConventionalRewardDescription(int role, int slot, char[] buffer, int max
         {
             switch (slot)
             {
-                case 0: strcopy(buffer, maxlen, "Reveals nearby enemy contacts to your team.");
+                case 0: strcopy(buffer, maxlen, "Launch a Hunter-Killer missile at a selected position; its blast damages enemies in a larger radius.");
                 case 1: strcopy(buffer, maxlen, "Call in a precision Combine Gunship rocket strike at a bombsite or crosshair point.");
-                case 2: strcopy(buffer, maxlen, "Fire a 155-damage Hunter-Killer shot at the enemy under your crosshair; if no enemy is targeted, it explodes at the ground point.");
+                case 2: strcopy(buffer, maxlen, "Deploy a Level 3 automatic sentry at the selected bombsite or crosshair point.");
             }
         }
         case Role_Medic:
@@ -987,7 +987,7 @@ void GetConventionalRewardDescription(int role, int slot, char[] buffer, int max
             switch (slot)
             {
                 case 0: strcopy(buffer, maxlen, "Deploy a stationary Combine floor-turret sentry at the selected point. Its turret automatically attacks visible enemies.");
-                case 1: strcopy(buffer, maxlen, "Deploy a Level 3 floor-turret sentry with 1800 HP, faster fire, increased range and a longer deployment lifetime.");
+                case 1: strcopy(buffer, maxlen, "Become completely invisible for 3 seconds, then reappear.");
                 case 2: strcopy(buffer, maxlen, "Recall living teammates into safe positions around you; recalled allies gain +25 health and full armor.");
             }
         }
@@ -995,9 +995,9 @@ void GetConventionalRewardDescription(int role, int slot, char[] buffer, int max
         {
             switch (slot)
             {
-                case 0: strcopy(buffer, maxlen, "Scans nearby enemies and reports their positions to your team.");
-                case 1: strcopy(buffer, maxlen, "Gain a 10-second movement-speed surge.");
-                case 2: strcopy(buffer, maxlen, "Arms five explosive shells. While armed, aim at a surface and hold primary fire (M1); it fires on a 0.65-second cooldown.");
+                case 0: strcopy(buffer, maxlen, "Give every living Terrorist a C4 so multiple players can carry the objective; native CS:S bomb rules still govern actual planting.");
+                case 1: strcopy(buffer, maxlen, "Arms five explosive shells. While armed, aim at a surface and hold primary fire (M1); it fires on a 0.65-second cooldown.");
+                case 2: strcopy(buffer, maxlen, "Empty every CT's primary weapon clip and reserve ammunition for a short tactical blackout.");
             }
         }
         default:
@@ -1208,13 +1208,13 @@ bool IsTargetReward(int role, int slot)
     // targeted rewards use bombsites on de_ maps or crosshair ground traces.
     switch (role)
     {
-        case Role_Soldier: return slot == 1 || slot == 2;
+        case Role_Soldier: return slot == 0 || slot == 1 || slot == 2;
         case Role_Pyro: return slot == 0 || slot == 1;
-        case Role_Sniper: return slot == 1;
+        case Role_Sniper: return slot == 0 || slot == 1 || slot == 2;
         case Role_Medic: return slot == 0;
         case Role_Heavy: return slot == 0 || slot == 2;
         case Role_Demoman: return slot == 0 || slot == 1 || slot == 2;
-        case Role_Engineer: return slot == 0 || slot == 1;
+        case Role_Engineer: return slot == 0;
     }
     return false;
 }
@@ -1228,10 +1228,10 @@ int GetReinforcementCount(int role)
 {
     switch (role)
     {
-        case Role_Soldier: return 2;  // GIGN flashbang assault bots.
+        case Role_Soldier: return 2;  // SEAL M4A1 bots.
         case Role_Pyro: return 3;     // GSG-9 MP5 bots.
         case Role_Sniper: return 2;   // SAS shotgun bots.
-        case Role_Medic: return 2;    // SEALS M4A1 bots.
+        case Role_Medic: return 2;    // GIGN shield-mod bots.
         case Role_Heavy: return 2;    // Arctic Avengers AWP bots.
         case Role_Engineer: return 2; // Elite Crew M249 bots.
     }
@@ -1242,8 +1242,8 @@ int GetReinforcementKindForRole(int role)
 {
     switch (role)
     {
-        case Role_Medic: return Reinforce_SEALS_M4A1;
-        case Role_Soldier: return Reinforce_GIGN_Flash;
+        case Role_Medic: return Reinforce_GIGN_Shield;
+        case Role_Soldier: return Reinforce_SEALS_M4A1;
         case Role_Pyro: return Reinforce_GSG9_MP5;
         case Role_Sniper: return Reinforce_SAS_Shotgun;
         case Role_Engineer: return Reinforce_EliteCrew_M249;
@@ -3200,10 +3200,10 @@ void GetRolePlayerModel(int role, char[] model, int maxlen)
 {
     switch (role)
     {
-        case Role_Soldier: strcopy(model, maxlen, "models/player/ct_gign.mdl");
+        case Role_Soldier: strcopy(model, maxlen, "models/player/ct_urban.mdl");
         case Role_Pyro: strcopy(model, maxlen, "models/player/ct_gsg9.mdl");
         case Role_Sniper: strcopy(model, maxlen, "models/player/ct_sas.mdl");
-        case Role_Medic: strcopy(model, maxlen, "models/player/ct_urban.mdl");
+        case Role_Medic: strcopy(model, maxlen, "models/player/ct_gign.mdl");
         case Role_Heavy: strcopy(model, maxlen, "models/player/t_arctic.mdl");
         case Role_Demoman: strcopy(model, maxlen, "models/player/t_guerilla.mdl");
         case Role_Engineer: strcopy(model, maxlen, "models/player/t_leet.mdl");
