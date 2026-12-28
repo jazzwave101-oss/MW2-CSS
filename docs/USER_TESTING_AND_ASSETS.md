@@ -1,11 +1,11 @@
-# How to help test and extend v0.7.1
+# How to help test and extend v0.7.2
 
-The SourcePawn build is compile-verified. The next useful contribution is runtime evidence from the actual Windows x64 CS:S listen server.
+The v0.7.1 base was compile-verified. The v0.7.2 command/help/loadout changes are awaiting their CI compile and then runtime evidence from the actual Windows x64 CS:S listen server.
 
 ## 1. Verify the native buy HUD
 
 1. Back up css_mw2_doctrines.smx, cfg/sourcemod/css_mw2_doctrines.cfg and addons/sourcemod/data/cssmw2_market.kv (if present).
-2. Install the v0.7.1 plugin and config.
+2. Install the current branch build and config.
 3. Start a new map, join a buy zone and open the normal CS:S buy menu.
 4. Check the prices displayed for an M4A1, AWP, pistol and grenade.
 5. Buy one item, finish the round and check its price at the next round.
@@ -19,22 +19,43 @@ During an active round, call a reinforcement reward. Confirm that the bot joins 
 
 If it remains dead or joins the wrong team, send console/log output plus bot_quota, bot_quota_mode and team-balance settings.
 
+## 3. Verify the unified command menu and weapon stripping
+
+1. Join with a standard CS:S skin and use `!class` if automatic role detection does not run.
+2. Before choosing a doctrine, confirm that the default primary, sidearm and grenades have been stripped. The standard knife and objective C4 remain utility exceptions.
+3. Choose Conventional, then use `!ks`: it should open the Conventional reward menu. `!ks 1` through `!ks 4` should select the corresponding stocked reward.
+4. Choose Support, then use `!ks`: it should open the Support perk menu. `!perks` should open the same menu; `!ks 1` through `!ks 4` should show/activate the corresponding unlocked tier.
+5. Change to another standard player skin and use `!class`; the role should reset, stock weapons should be removed, and the doctrine should be selected again.
+6. Open `!help` and confirm the bind examples are the first page. Enter the bind lines in the **client console**, not the server console. They are examples and can be changed to keys you prefer.
+
+Suggested bindings shown by `!help`:
+- `bind "MOUSE4" "sm_ks"`
+- `bind "MOUSE5" "sm_loadout"`
+- `bind "F6" "sm_buy"`
+- `bind "F7" "sm_ammo"`
+- `bind "F8" "sm_warfire"`
+- `bind "F9" "sm_sentryrearm"`
+- `bind "F10" "sm_kshelp"`
+
 ## 3. Verify the Level 3 sentry
 
 First test with the default CS:S/HL2 floor-turret model. Confirm target acquisition, idle sweeping, rotation, teammate safety, minigun cadence, rocket launch/impact, health and cleanup. Do not set the TF2 model convar until the TF2 assets are copied into the CS:S content tree. As an Engineer, use !sentryrearm within range and confirm $300 is deducted and 40 shells / 8 rockets are restored.
 
-## 4. Supply TF2 visual assets
+## 5. Supply the TF2 Level 3 sentry visual
 
-The public TF2 source code is already available. To make visuals match, upload a small ZIP from the local TF2 installation containing:
+The current sentry controller still defaults to the CS:S/HL2 floor turret. The plugin does **not** contain the TF2 `sentry3.mdl` or its materials. From your local TF2 installation's `tf` directory, upload a ZIP containing:
 
-- tf/models/bots/skeleton_sniper/
-- tf/models/bots/skeleton_sniper_boss/ (optional)
-- tf/models/buildables/
-- tf/materials/models/bots/
-- tf/materials/models/buildables/
+- `models/buildables/sentry3.mdl`
+- All matching `sentry3.*` companion files: `.vvd`, `.dx80.vtx`, `.dx90.vtx`, `.sw.vtx`, and any `.phy` or `.ani` files present.
+- `models/buildables/sentry3_rockets.*` companion files if present.
+- The full `materials/models/buildables/` directory (VMT material definitions and VTF textures).
 
-Include companion .mdl, .vvd, .vtx and material/texture files. Do not upload the full game directory or commit Valve-owned binaries to GitHub. The repository will contain code, configs and an optional text manifest only.
+Do not upload the full TF2 installation or commit Valve-owned binaries to GitHub. The compiled model contains its sequence/animation metadata; any external animation companion files must be included too. After inspection, the model can be enabled locally with `sm_cssmw2_model_sentry "models/buildables/sentry3.mdl"`. Its turret-head pose parameters and muzzle/rocket attachments still need explicit CS:S controller wiring; simply changing the model path does not automatically reproduce TF2 animation behavior.
 
-## 5. Optional global market
+The existing APC, Helicopter and Gunship call-ins are already scripted managed assets. We can keep those systems and reskin their configured model paths separately; there is no need to add Skeleton NPCs for this.
+
+## 6. Optional global market
+
+
 
 The local market can operate entirely offline. A true cross-server market needs multiple participating servers and a separate aggregation endpoint that accepts anonymous weapon counters and serves a shared price table. Never put a private API token into public plugin config or GitHub.
