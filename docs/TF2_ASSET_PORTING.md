@@ -19,8 +19,8 @@ The plugin recreates a Level 3 sentry with:
 - 16-damage minigun shots at a 0.10-second interval.
 - Finite shell and rocket ammunition; rockets deal 100 damage with a 180-unit radius on a three-second cadence.
 - The local TF2 `sentry3.mdl` visual is selected when present; the HL2 floor turret remains the fallback.
-- The controller writes TF2 model pose parameters `aim_pitch` and `aim_yaw`, and requests the model's `idle_off`, `fire` and `fire_rocket` sequences.
-- Friendly bullet or knife hits service an allied sentry: each accepted hit restores up to 40 shells, 8 rockets and 45 health (capped at 216) for $300. A short hit cooldown prevents repeated service from one continuous hit event.
+- The controller writes TF2 model pose parameters `aim_pitch` and `aim_yaw`, and requests `idle_off`, `fire`, `fire_empty` and `fire_rocket`. Animation changes are state-aware; the rocket-launch sequence is briefly protected from being overwritten by the next minigun tick.
+- The minigun uses CS:S hitscan bullet damage (`DMG_BULLET`) with a beam tracer and the stock M249 firing sample. Rocket visuals use the stock CS:S HE grenade world model by default; the SourcePawn payload controller supplies the movement, blast radius/damage and stock HE explosion sample. Friendly bullet or knife hits service an allied sentry: each accepted hit restores up to 40 shells, 8 rockets and 45 health (capped at 216) for $300. A short hit cooldown prevents repeated service from one continuous hit event.
 
 It is still a SourcePawn-managed prop rather than TF2's native `obj_sentrygun`. The current pass does not yet use TF2's original wrench animation/metal system, alternate muzzle attachment origins, Wrangler shield or sapper states. Rocket visuals currently use the existing managed projectile system.
 
@@ -51,7 +51,7 @@ The second archive includes 60 VMT material definitions under `buildables/`. Cop
 
 ### Missing texture files
 
-The VMT archive does **not** contain VTF texture images. The inspected sentry3 VMTs reference:
+The VMT archive did **not** contain VTF texture images. The inspected sentry3 VMTs reference:
 
 - `materials/models/buildables/sentry3/Sentry3.vtf`
 - `materials/models/buildables/sentry3/Sentry3_normal.vtf`
@@ -61,7 +61,7 @@ The VMT archive does **not** contain VTF texture images. The inspected sentry3 V
 
 The dispenser VMTs also refer to VTF files such as `dispenser.vtf`, `dispenser_blue.vtf`, `dispenser_phongmask.vtf`, `dispenser_screen.vtf`, `dispenser_upgrades_animated.vtf`, `dispenser_upgrades_blue.vtf`, `dispenser_upgrades_red.vtf` and `dispenser_upgrades_selfillum.vtf` under `materials/models/buildables/dispenser/`.
 
-Please supply the `materials/models/buildables/` VTF tree from the local TF2 installation. The two archives already supplied cover the main models/companions and VMT definitions; only the referenced VTF images remain outstanding for the sentry/dispenser visual pass.
+The plugin asset paths are relative to the CS:S game search path: model companions go under `models/buildables/`, and VMT/VTF files go under `materials/models/buildables/`. A local override folder should therefore contain `mw2_tf2_assets/models/buildables/` and `mw2_tf2_assets/materials/models/buildables/`. The VTFs must preserve the basenames referenced by each VMT. `!mw2_assetdiag` reports the key sentry model, VMT and VTF files.
 
 Do not upload the entire TF2 installation or commit Valve-owned binaries to GitHub. Keep game assets in the local CS:S content tree.
 
@@ -75,3 +75,12 @@ The TF2 Skeleton source was audited as a reference, but playable Skeleton NPCs a
 - TF2 VMTs may use shaders/proxies unsupported by CS:S and may need adaptation.
 - Keep the HL2 floor-turret fallback if local TF2 material/model rendering is incomplete.
 - A successful compile does not prove model animation, collision, buy HUD or dispenser service is correct in-game.
+
+## v0.7.5-dev4 sentry audio and animation refinement
+
+- Confirmed that the supplied Level 3 model contains the `fire_empty` sequence in addition to `idle_off`, `fire` and `fire_rocket`.
+- The controller now returns to `idle_off` while acquiring a target or lacking a visible target, uses `fire_empty` after shell ammunition is exhausted, and briefly protects the rocket firing animation from immediate overwrite.
+- The minigun remains a CS:S hitscan bullet with a beam tracer and now uses the stock `weapons/m249/m249-1.wav` sound.
+- The sentry rocket uses the stock CS:S HE grenade world model by default and keeps the managed scripted trajectory/damage. Its impact plays `weapons/hegrenade/explode5.wav`.
+- `!mw2_assetdiag` now reports the primary sentry MDL companions, important sentry VMT/VTF files and both CS:S sound files.
+- These changes still require live Windows x64 CS:S testing; CI compile success alone cannot verify model materials or animation playback.

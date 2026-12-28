@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.5-dev3"
+#define PLUGIN_VERSION "0.7.5-dev4"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -113,6 +113,12 @@
 #define MW2_MAX_ASSET_ENTS 2049
 #define APC_MOVE_INTERVAL 0.15
 #define AIR_ASSET_INTERVAL 0.05
+
+#define SENTRY_ANIM_IDLE 0
+#define SENTRY_ANIM_FIRE 1
+#define SENTRY_ANIM_EMPTY 2
+#define SENTRY_ANIM_ROCKET 3
+#define SENTRY_ROCKET_ANIM_LOCK 0.45
 
 #define TEAM_T 2
 #define TEAM_CT 3
@@ -363,6 +369,9 @@ float g_fManagedAssetSentryYaw[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetSentryPitch[MW2_MAX_ASSET_ENTS];
 int g_iManagedAssetSentrySweepDirection[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetSentryNextService[MW2_MAX_ASSET_ENTS];
+int g_iManagedAssetSentryAnimation[MW2_MAX_ASSET_ENTS];
+float g_fManagedAssetSentryAnimLockUntil[MW2_MAX_ASSET_ENTS];
+bool g_bManagedAssetSentryRocketPayload[MW2_MAX_ASSET_ENTS];
 Handle g_hManagedAssetTimer;
 bool g_bPendingSupportAPCTarget[MAXPLAYERS + 1];
 
@@ -484,7 +493,7 @@ public void OnPluginStart()
     g_cvChopperModel = CreateConVar("sm_cssmw2_model_chopper", "models/combine_helicopter.mdl", "HL2 Combine Helicopter model path; copy HL2 assets into cstrike/models.");
     g_cvGunshipModel = CreateConVar("sm_cssmw2_model_gunship", "models/gunship.mdl", "HL2 Combine Gunship model path; copy HL2 assets into cstrike/models.");
     g_cvRocketModel = CreateConVar("sm_cssmw2_model_rocket", "models/weapons/w_missile.mdl", "HL2 RPG missile world model path; may be replaced with a compatible TF2 projectile model.");
-    g_cvGrenadeModel = CreateConVar("sm_cssmw2_model_grenade", "models/weapons/w_grenade.mdl", "HL2 grenade world model path for bomber payloads.");
+    g_cvGrenadeModel = CreateConVar("sm_cssmw2_model_grenade", "models/w_hegrenade.mdl", "CS:S HE grenade world model path for scripted payloads.");
     g_cvAPCHealth = CreateConVar("sm_cssmw2_apc_health", "10000.0", "APC hit points; the convoy is a heavily armored objective.", FCVAR_NONE, true, 100.0, true, 50000.0);
     g_cvAPCSpeed = CreateConVar("sm_cssmw2_apc_speed", "260.0", "APC scripted ground movement speed in units per second.", FCVAR_NONE, true, 60.0, true, 500.0);
     g_cvAPCFireDamage = CreateConVar("sm_cssmw2_apc_bullet_damage", "8.0", "APC small-caliber turret damage per burst.", FCVAR_NONE, true, 1.0, true, 40.0);
@@ -599,6 +608,8 @@ public void OnMapStart()
     PrecacheSound("ambient/overhead/plane1.wav", true);
     PrecacheSound("ambient/overhead/plane2.wav", true);
     PrecacheSound("ambient/overhead/plane3.wav", true);
+    PrecacheSound("weapons/m249/m249-1.wav", true);
+    PrecacheSound("weapons/hegrenade/explode5.wav", true);
     for (int team = 0; team < 4; team++)
     {
         g_fVSATActiveUntil[team] = 0.0;
@@ -3421,6 +3432,9 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
         g_iManagedAssetSentryRocketAmmo[entity] = 0;
         g_fManagedAssetSentryNextRocket[entity] = 0.0;
         g_fManagedAssetSentryNextService[entity] = 0.0;
+        g_iManagedAssetSentryAnimation[entity] = -1;
+        g_fManagedAssetSentryAnimLockUntil[entity] = 0.0;
+        g_bManagedAssetSentryRocketPayload[entity] = false;
         g_fManagedAssetSentryBaseYaw[entity] = angles[1];
         g_fManagedAssetSentryYaw[entity] = angles[1];
         g_fManagedAssetSentryPitch[entity] = 0.0;
@@ -3444,13 +3458,38 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
     return entity;
 }
 
-void SetTF2SentryAnimation(int entity, const char[] sequence)
+void SetTF2SentryAnimation(int entity, const char[] sequence, bool restart = false)
 {
-    if (!g_bTF2SentryModelActive || entity <= MaxClients || !IsValidEntity(entity))
+    if (!g_bTF2SentryModelActive || entity <= MaxClients || entity >= MW2_MAX_ASSET_ENTS
+        || !IsValidEntity(entity))
+        return;
+
+    int animation = -1;
+    if (StrEqual(sequence, "idle_off"))
+        animation = SENTRY_ANIM_IDLE;
+    else if (StrEqual(sequence, "fire"))
+        animation = SENTRY_ANIM_FIRE;
+    else if (StrEqual(sequence, "fire_empty"))
+        animation = SENTRY_ANIM_EMPTY;
+    else if (StrEqual(sequence, "fire_rocket"))
+        animation = SENTRY_ANIM_ROCKET;
+
+    if (animation < 0)
+        return;
+
+    float now = GetGameTime();
+    // Let the sentry's rocket-launch sequence finish instead of allowing the
+    // next 0.10-second bullet tick to overwrite it immediately.
+    if (animation != SENTRY_ANIM_ROCKET && now < g_fManagedAssetSentryAnimLockUntil[entity])
+        return;
+    if (!restart && g_iManagedAssetSentryAnimation[entity] == animation)
         return;
 
     SetVariantString(sequence);
     AcceptEntityInput(entity, "SetAnimation");
+    g_iManagedAssetSentryAnimation[entity] = animation;
+    if (animation == SENTRY_ANIM_ROCKET)
+        g_fManagedAssetSentryAnimLockUntil[entity] = now + SENTRY_ROCKET_ANIM_LOCK;
 }
 
 void SetManagedAssetTint(int entity, int team)
@@ -3571,6 +3610,9 @@ void RemoveManagedAsset(int entity)
     g_iManagedAssetSentryShellAmmo[entity] = 0;
     g_iManagedAssetSentryRocketAmmo[entity] = 0;
     g_fManagedAssetSentryNextService[entity] = 0.0;
+    g_iManagedAssetSentryAnimation[entity] = -1;
+    g_fManagedAssetSentryAnimLockUntil[entity] = 0.0;
+    g_bManagedAssetSentryRocketPayload[entity] = false;
     if (IsValidEntity(entity))
         RemoveEntity(entity);
 }
@@ -4112,7 +4154,12 @@ void LaunchLevel3SentryRocket(int entity, const float start[3], const float targ
     int ownerUserId = g_iManagedAssetOwnerUserId[entity];
     int team = g_iManagedAssetTeam[entity];
     int projectile = -1;
-    if (g_iRocketModelIndex > 0)
+    // Prefer the stock CS:S HE grenade world model for this scripted rocket.
+    // Its movement and blast are still controlled by the MW2 payload system.
+    if (g_iGrenadeModelIndex > 0)
+        projectile = CreateManagedModelAsset(g_sGrenadeModel, Asset_Rocket, ownerUserId, team,
+            start, angles, 18.0, 5.0);
+    else if (g_iRocketModelIndex > 0)
         projectile = CreateManagedModelAsset(g_sRocketModel, Asset_Rocket, ownerUserId, team,
             start, angles, 18.0, 5.0);
 
@@ -4120,18 +4167,19 @@ void LaunchLevel3SentryRocket(int entity, const float start[3], const float targ
     {
         SetPayloadData(projectile, target, zeroVelocity,
             g_cvSentry3RocketDamage.FloatValue, g_cvSentry3RocketRadius.FloatValue, false);
+        g_bManagedAssetSentryRocketPayload[projectile] = true;
     }
     else
     {
         CreateTimer(0.45, Timer_DelayedPayloadImpact,
             CreateDataPackForPayload(ownerUserId, team, target,
-                g_cvSentry3RocketDamage.FloatValue, g_cvSentry3RocketRadius.FloatValue, false),
+                g_cvSentry3RocketDamage.FloatValue, g_cvSentry3RocketRadius.FloatValue, false, true),
             TIMER_FLAG_NO_MAPCHANGE);
     }
 
     g_iManagedAssetSentryRocketAmmo[entity]--;
     g_fManagedAssetSentryNextRocket[entity] = now + g_cvSentry3RocketInterval.FloatValue;
-    SetTF2SentryAnimation(entity, "fire_rocket");
+    SetTF2SentryAnimation(entity, "fire_rocket", true);
 }
 
 void TickLevel3Sentry(int entity, float now)
@@ -4216,12 +4264,18 @@ void TickLevel3Sentry(int entity, float now)
     TeleportEntity(entity, NULL_VECTOR, sentryAngles, NULL_VECTOR);
 
     if (!hasTarget)
+    {
+        SetTF2SentryAnimation(entity, "idle_off");
         return;
+    }
 
     bool aligned = FloatAbs(NormalizeSentryAngle(desiredYaw - g_fManagedAssetSentryYaw[entity])) <= 8.0
         && FloatAbs(desiredPitch - g_fManagedAssetSentryPitch[entity]) <= 8.0;
     if (!aligned)
+    {
+        SetTF2SentryAnimation(entity, "idle_off");
         return;
+    }
 
     int owner = GetClientOfUserId(g_iManagedAssetOwnerUserId[entity]);
     if (owner <= 0 || !IsClientInGame(owner))
@@ -4229,9 +4283,13 @@ void TickLevel3Sentry(int entity, float now)
 
     if (g_iManagedAssetSentryShellAmmo[entity] > 0 && now >= g_fManagedAssetNextAttack[entity])
     {
+        // CS:S hitscan bullet damage plus a visible tracer keeps the sentry
+        // independent of TF2's custom projectile/entity classes.
         SDKHooks_TakeDamage(target, entity, owner, g_cvSentry3BulletDamage.FloatValue, DMG_BULLET);
         g_iManagedAssetSentryShellAmmo[entity]--;
-        SetTF2SentryAnimation(entity, "fire");
+        SetTF2SentryAnimation(entity, "fire", true);
+        EmitSoundToAll("weapons/m249/m249-1.wav", entity, SNDCHAN_WEAPON,
+            SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.75, SNDPITCH_NORMAL);
 
         if (g_iAPCTracerSprite > 0)
         {
@@ -4249,6 +4307,11 @@ void TickLevel3Sentry(int entity, float now)
             TE_SendToAll(0.0);
         }
         g_fManagedAssetNextAttack[entity] = now + g_cvSentry3FireInterval.FloatValue;
+    }
+    else if (g_iManagedAssetSentryShellAmmo[entity] <= 0)
+    {
+        // This sequence is present in the supplied sentry3.mdl.
+        SetTF2SentryAnimation(entity, "fire_empty");
     }
 
     LaunchLevel3SentryRocket(entity, start, targetPosition, now);
@@ -4590,7 +4653,8 @@ void SetPayloadData(int entity, const float target[3], const float velocity[3], 
     g_fManagedAssetNextThink[entity] = GetGameTime();
 }
 
-DataPack CreateDataPackForPayload(int ownerUserId, int team, const float point[3], float damage, float radius, bool incendiary)
+DataPack CreateDataPackForPayload(int ownerUserId, int team, const float point[3], float damage,
+    float radius, bool incendiary, bool sentryRocket = false)
 {
     DataPack pack = new DataPack();
     pack.WriteCell(ownerUserId);
@@ -4598,6 +4662,7 @@ DataPack CreateDataPackForPayload(int ownerUserId, int team, const float point[3
     pack.WriteFloat(point[0]); pack.WriteFloat(point[1]); pack.WriteFloat(point[2]);
     pack.WriteFloat(damage); pack.WriteFloat(radius);
     pack.WriteCell(incendiary ? 1 : 0);
+    pack.WriteCell(sentryRocket ? 1 : 0);
     return pack;
 }
 
@@ -4611,9 +4676,18 @@ public Action Timer_DelayedPayloadImpact(Handle timer, DataPack pack)
     float damage = pack.ReadFloat();
     float radius = pack.ReadFloat();
     bool incendiary = pack.ReadCell() != 0;
+    bool sentryRocket = pack.ReadCell() != 0;
     delete pack;
     ApplyManagedBlastAtPoint(ownerUserId, team, point, radius, damage, incendiary);
+    if (sentryRocket)
+        EmitSentryRocketExplosionSound(point);
     return Plugin_Stop;
+}
+
+void EmitSentryRocketExplosionSound(const float point[3])
+{
+    EmitSoundToAll("weapons/hegrenade/explode5.wav", SOUND_FROM_WORLD, SNDCHAN_AUTO,
+        SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.9, SNDPITCH_NORMAL, -1, point);
 }
 
 void ApplyManagedBlastAtPoint(int ownerUserId, int team, const float point[3], float radius, float damage, bool incendiary)
@@ -4875,7 +4949,10 @@ void TickPayload(int entity, float now)
         float damage = g_fManagedAssetDamage[entity];
         float radius = g_fManagedAssetRadius[entity];
         bool incendiary = g_bManagedAssetIncendiary[entity];
+        bool sentryRocket = g_bManagedAssetSentryRocketPayload[entity];
         RemoveManagedAsset(entity);
+        if (sentryRocket)
+            EmitSentryRocketExplosionSound(impactPoint);
         ApplyManagedBlastAtPoint(ownerUserId, team, impactPoint, radius, damage, incendiary);
         return;
     }
@@ -6683,6 +6760,20 @@ public Action Cmd_AssetDiagnostics(int client, int args)
         FileExists("sound/ambient/overhead/plane1.wav", true),
         FileExists("sound/ambient/overhead/plane2.wav", true),
         FileExists("sound/ambient/overhead/plane3.wav", true));
+    PrintToChat(client, "\x04[MW2 Sentry]\x01 Parts mdl=%d vvd=%d dx90=%d phy=%d | VMT=%d VTF=%d normal=%d blue=%d lightwarp=%d.",
+        FileExists("models/buildables/sentry3.mdl", true),
+        FileExists("models/buildables/sentry3.vvd", true),
+        FileExists("models/buildables/sentry3.dx90.vtx", true),
+        FileExists("models/buildables/sentry3.phy", true),
+        FileExists("materials/models/buildables/sentry3/sentry3.vmt", true),
+        FileExists("materials/models/buildables/sentry3/Sentry3.vtf", true),
+        FileExists("materials/models/buildables/sentry3/Sentry3_normal.vtf", true),
+        FileExists("materials/models/buildables/sentry3/Sentry3_blue.vtf", true),
+        FileExists("materials/models/buildables/sentry1/Sentry1_lightwarp.vtf", true));
+    PrintToChat(client, "\x04[MW2 Sentry]\x01 Sounds M249=%d HE-explosion=%d | projectile=%s/%d.",
+        FileExists("sound/weapons/m249/m249-1.wav", true),
+        FileExists("sound/weapons/hegrenade/explode5.wav", true),
+        g_sGrenadeModel, g_iGrenadeModelIndex);
     return Plugin_Handled;
 }
 

@@ -62,7 +62,7 @@ materials/models/buildables/teleporter/tp_sheet_blue.vmt
 materials/models/buildables/teleporter/tp_sheet_red.vmt
 materials/models/buildables/toolbox/toolbox_blue.vmt
 materials/models/buildables/toolbox/toolbox_red.vmt
-materials/Models/buildables/dispenser/dispenser_upgrades_animated.vtf
+materials/models/buildables/dispenser/dispenser_upgrades_animated.vtf
 materials/models/buildables/dispenser/disp_blueprint_build.vtf
 materials/models/buildables/dispenser/disp_blueprint_model.vtf
 materials/models/buildables/dispenser/dispenser.vtf
