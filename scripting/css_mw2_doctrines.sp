@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.5-dev4"
+#define PLUGIN_VERSION "0.7.5-dev5"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -119,6 +119,8 @@
 #define SENTRY_ANIM_EMPTY 2
 #define SENTRY_ANIM_ROCKET 3
 #define SENTRY_ROCKET_ANIM_LOCK 0.45
+#define SENTRY_BASIC_INTERVAL 0.10
+#define SENTRY_BASIC_SWEEP 65.0
 
 #define TEAM_T 2
 #define TEAM_CT 3
@@ -369,6 +371,9 @@ float g_fManagedAssetSentryYaw[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetSentryPitch[MW2_MAX_ASSET_ENTS];
 int g_iManagedAssetSentrySweepDirection[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetSentryNextService[MW2_MAX_ASSET_ENTS];
+int g_iManagedAssetSentryTarget[MW2_MAX_ASSET_ENTS];
+bool g_bManagedAssetTF2SentryVisual[MW2_MAX_ASSET_ENTS];
+bool g_bManagedAssetAnimationWarned[MW2_MAX_ASSET_ENTS];
 int g_iManagedAssetSentryAnimation[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetSentryAnimLockUntil[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAssetSentryRocketPayload[MW2_MAX_ASSET_ENTS];
@@ -546,6 +551,7 @@ public void OnPluginStart()
     RegConsoleCmd("sm_mw2_botdiag", Cmd_ReinforcementDiagnostics, "Show CS:S native bot reinforcement status.");
     RegConsoleCmd("sm_mw2_npcdiag", Cmd_HL2NPCDiagnostics, "Show optional HL2 NPC extension and managed NPC status.");
     RegConsoleCmd("sm_mw2_assetdiag", Cmd_AssetDiagnostics, "Show local model availability and precache status.");
+    RegConsoleCmd("sm_mw2_sentrydiag", Cmd_SentryDiagnostics, "Show active sentry/turret targeting and animation state.");
     AddCommandListener(Command_JoinClass, "joinclass");
     AddCommandListener(Command_BlockBuytimeSuicide, "kill");
     AddCommandListener(Command_BlockBuytimeSuicide, "explode");
@@ -3336,6 +3342,13 @@ void PrecacheMW2Models()
     g_iAPCModelIndex = PrecacheMW2ModelPath(g_sAPCModel, "APC");
     g_iSentryModelIndex = PrecacheMW2ModelPath(g_sSentryModel, "TF2 Level 3 Engineer sentry");
     g_iTurretModelIndex = PrecacheMW2ModelPath(g_sTurretModel, "Basic Engineer field turret");
+    if (g_iTurretModelIndex <= 0 && g_iSentryModelIndex > 0)
+    {
+        strcopy(g_sTurretModel, sizeof(g_sTurretModel), g_sSentryModel);
+        g_cvTurretModel.SetString(g_sTurretModel);
+        g_iTurretModelIndex = g_iSentryModelIndex;
+        LogMessage("[CSS-MW2] HL2 floor turret unavailable; using the local TF2 sentry model for the basic field turret.");
+    }
     g_bTF2SentryModelActive = (g_iSentryModelIndex > 0
         && StrEqual(g_sSentryModel, "models/buildables/sentry3.mdl", false));
     if (g_iSentryModelIndex <= 0)
@@ -3383,6 +3396,8 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
         return -1;
 
     DispatchKeyValue(entity, "model", modelPath);
+    if (type == Asset_Sentry && StrEqual(modelPath, "models/buildables/sentry3.mdl", false))
+        DispatchKeyValue(entity, "DefaultAnim", "idle_off");
     DispatchKeyValue(entity, "solid", "2"); // SOLID_BBOX: bullet hit registration uses StudioModel bounds; no .phy required
     char healthValue[16];
     Format(healthValue, sizeof(healthValue), "%.0f", health);
@@ -3432,6 +3447,9 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
         g_iManagedAssetSentryRocketAmmo[entity] = 0;
         g_fManagedAssetSentryNextRocket[entity] = 0.0;
         g_fManagedAssetSentryNextService[entity] = 0.0;
+        g_iManagedAssetSentryTarget[entity] = 0;
+        g_bManagedAssetTF2SentryVisual[entity] = (type == Asset_Sentry && StrEqual(modelPath, "models/buildables/sentry3.mdl", false));
+        g_bManagedAssetAnimationWarned[entity] = false;
         g_iManagedAssetSentryAnimation[entity] = -1;
         g_fManagedAssetSentryAnimLockUntil[entity] = 0.0;
         g_bManagedAssetSentryRocketPayload[entity] = false;
@@ -3460,8 +3478,8 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
 
 void SetTF2SentryAnimation(int entity, const char[] sequence, bool restart = false)
 {
-    if (!g_bTF2SentryModelActive || entity <= MaxClients || entity >= MW2_MAX_ASSET_ENTS
-        || !IsValidEntity(entity))
+    if (entity <= MaxClients || entity >= MW2_MAX_ASSET_ENTS
+        || !g_bManagedAssetTF2SentryVisual[entity] || !IsValidEntity(entity))
         return;
 
     int animation = -1;
@@ -3478,16 +3496,22 @@ void SetTF2SentryAnimation(int entity, const char[] sequence, bool restart = fal
         return;
 
     float now = GetGameTime();
-    // Let the sentry's rocket-launch sequence finish instead of allowing the
-    // next 0.10-second bullet tick to overwrite it immediately.
+    // Preserve the rocket muzzle sequence briefly. The minigun animation is
+    // changed only on state transitions, not reset on every bullet tick.
     if (animation != SENTRY_ANIM_ROCKET && now < g_fManagedAssetSentryAnimLockUntil[entity])
         return;
     if (!restart && g_iManagedAssetSentryAnimation[entity] == animation)
         return;
 
     SetVariantString(sequence);
-    AcceptEntityInput(entity, "SetAnimation");
-    g_iManagedAssetSentryAnimation[entity] = animation;
+    bool accepted = AcceptEntityInput(entity, "SetAnimation");
+    if (!accepted && !g_bManagedAssetAnimationWarned[entity])
+    {
+        LogError("[CSS-MW2] Entity %d rejected sentry SetAnimation input '%s'. Check models/buildables/sentry3.mdl.", entity, sequence);
+        g_bManagedAssetAnimationWarned[entity] = true;
+    }
+    if (accepted)
+        g_iManagedAssetSentryAnimation[entity] = animation;
     if (animation == SENTRY_ANIM_ROCKET)
         g_fManagedAssetSentryAnimLockUntil[entity] = now + SENTRY_ROCKET_ANIM_LOCK;
 }
@@ -3607,6 +3631,9 @@ void RemoveManagedAsset(int entity)
     g_fManagedAssetHuntUntil[entity] = 0.0;
     g_fManagedAssetNextTargetScan[entity] = 0.0;
     g_iManagedAssetSentryLevel[entity] = 0;
+    g_iManagedAssetSentryTarget[entity] = 0;
+    g_bManagedAssetTF2SentryVisual[entity] = false;
+    g_bManagedAssetAnimationWarned[entity] = false;
     g_iManagedAssetSentryShellAmmo[entity] = 0;
     g_iManagedAssetSentryRocketAmmo[entity] = 0;
     g_fManagedAssetSentryNextService[entity] = 0.0;
@@ -4104,10 +4131,10 @@ float NormalizeSentryAngle(float angle)
     return angle;
 }
 
-bool FindLevel3SentryTarget(int entity, const float start[3], int &bestTarget, float bestEnd[3])
+bool FindManagedSentryTarget(int entity, const float start[3], float range, int &bestTarget, float bestEnd[3])
 {
     bestTarget = 0;
-    float bestDistance = g_cvSentry3Range.FloatValue;
+    float bestDistance = range;
     int team = g_iManagedAssetTeam[entity];
 
     for (int enemy = 1; enemy <= MaxClients; enemy++)
@@ -4115,29 +4142,54 @@ bool FindLevel3SentryTarget(int entity, const float start[3], int &bestTarget, f
         if (!IsValidClient(enemy, true) || GetClientTeam(enemy) == team)
             continue;
 
-        float end[3];
-        GetClientEyePosition(enemy, end);
-        float distance = GetVectorDistance(start, end);
+        float eye[3], chest[3];
+        GetClientEyePosition(enemy, eye);
+        GetClientAbsOrigin(enemy, chest);
+        chest[2] += 38.0;
+        float distance = GetVectorDistance(start, eye);
         if (distance > bestDistance)
             continue;
 
-        Handle trace = TR_TraceRayFilterEx(start, end, MASK_SHOT, RayType_EndPoint, TraceFilter_APCFire, entity);
         bool visible = false;
-        if (trace != INVALID_HANDLE)
+        float visiblePoint[3];
+        // Check eyes and upper torso so railings and low cover do not make
+        // a valid target disappear from a stationary sentry.
+        for (int point = 0; point < 2 && !visible; point++)
         {
-            visible = TR_DidHit(trace) && TR_GetEntityIndex(trace) == enemy;
-            delete trace;
+            float end[3];
+            if (point == 0)
+            {
+                for (int axis = 0; axis < 3; axis++) end[axis] = eye[axis];
+            }
+            else
+            {
+                for (int axis = 0; axis < 3; axis++) end[axis] = chest[axis];
+            }
+            Handle trace = TR_TraceRayFilterEx(start, end, MASK_SHOT, RayType_EndPoint, TraceFilter_APCFire, entity);
+            if (trace != INVALID_HANDLE)
+            {
+                visible = TR_DidHit(trace) && TR_GetEntityIndex(trace) == enemy;
+                delete trace;
+            }
+            if (visible)
+            {
+                for (int axis = 0; axis < 3; axis++) visiblePoint[axis] = end[axis];
+            }
         }
 
         if (visible)
         {
             bestTarget = enemy;
             bestDistance = distance;
-            for (int axis = 0; axis < 3; axis++)
-                bestEnd[axis] = end[axis];
+            for (int axis = 0; axis < 3; axis++) bestEnd[axis] = visiblePoint[axis];
         }
     }
     return bestTarget > 0;
+}
+
+bool FindLevel3SentryTarget(int entity, const float start[3], int &bestTarget, float bestEnd[3])
+{
+    return FindManagedSentryTarget(entity, start, g_cvSentry3Range.FloatValue, bestTarget, bestEnd);
 }
 
 void LaunchLevel3SentryRocket(int entity, const float start[3], const float target[3], float now)
@@ -4193,6 +4245,7 @@ void TickLevel3Sentry(int entity, float now)
     int target = 0;
     float targetPosition[3];
     bool hasTarget = FindLevel3SentryTarget(entity, start, target, targetPosition);
+    g_iManagedAssetSentryTarget[entity] = target;
 
     float desiredYaw = g_fManagedAssetSentryBaseYaw[entity];
     float desiredPitch = 0.0;
@@ -4287,7 +4340,7 @@ void TickLevel3Sentry(int entity, float now)
         // independent of TF2's custom projectile/entity classes.
         SDKHooks_TakeDamage(target, entity, owner, g_cvSentry3BulletDamage.FloatValue, DMG_BULLET);
         g_iManagedAssetSentryShellAmmo[entity]--;
-        SetTF2SentryAnimation(entity, "fire", true);
+        SetTF2SentryAnimation(entity, "fire");
         EmitSoundToAll("weapons/m249/m249-1.wav", entity, SNDCHAN_WEAPON,
             SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.75, SNDPITCH_NORMAL);
 
@@ -4317,6 +4370,104 @@ void TickLevel3Sentry(int entity, float now)
     LaunchLevel3SentryRocket(entity, start, targetPosition, now);
 }
 
+void TickBasicSentry(int entity, float now)
+{
+    float origin[3], start[3];
+    GetEntPropVector(entity, Prop_Data, "m_vecOrigin", origin);
+    start[0] = origin[0]; start[1] = origin[1]; start[2] = origin[2] + 58.0;
+
+    int target = 0;
+    float targetPosition[3];
+    bool hasTarget = FindManagedSentryTarget(entity, start,
+        (g_fManagedAssetRadius[entity] > 0.0) ? g_fManagedAssetRadius[entity] : 1250.0,
+        target, targetPosition);
+    g_iManagedAssetSentryTarget[entity] = target;
+
+    float desiredYaw = g_fManagedAssetSentryBaseYaw[entity];
+    float desiredPitch = 0.0;
+    if (hasTarget)
+    {
+        float direction[3], desiredAngles[3];
+        MakeVectorFromPoints(start, targetPosition, direction);
+        GetVectorAngles(direction, desiredAngles);
+        desiredYaw = desiredAngles[1];
+        desiredPitch = NormalizeSentryAngle(desiredAngles[0]);
+        if (desiredPitch > 45.0) desiredPitch = 45.0;
+        if (desiredPitch < -45.0) desiredPitch = -45.0;
+    }
+    else
+    {
+        desiredYaw = g_fManagedAssetSentryBaseYaw[entity]
+            + float(g_iManagedAssetSentrySweepDirection[entity]) * SENTRY_BASIC_SWEEP;
+        float sweepDifference = NormalizeSentryAngle(desiredYaw - g_fManagedAssetSentryYaw[entity]);
+        if (FloatAbs(sweepDifference) < 4.0)
+        {
+            g_iManagedAssetSentrySweepDirection[entity] *= -1;
+            desiredYaw = g_fManagedAssetSentryBaseYaw[entity]
+                + float(g_iManagedAssetSentrySweepDirection[entity]) * SENTRY_BASIC_SWEEP;
+        }
+    }
+
+    float yawDifference = NormalizeSentryAngle(desiredYaw - g_fManagedAssetSentryYaw[entity]);
+    float maxYawStep = (hasTarget ? 240.0 : 110.0) * SENTRY_BASIC_INTERVAL;
+    if (yawDifference > maxYawStep) yawDifference = maxYawStep;
+    else if (yawDifference < -maxYawStep) yawDifference = -maxYawStep;
+    g_fManagedAssetSentryYaw[entity] = NormalizeSentryAngle(g_fManagedAssetSentryYaw[entity] + yawDifference);
+
+    float pitchDifference = desiredPitch - g_fManagedAssetSentryPitch[entity];
+    float maxPitchStep = 170.0 * SENTRY_BASIC_INTERVAL;
+    if (pitchDifference > maxPitchStep) pitchDifference = maxPitchStep;
+    else if (pitchDifference < -maxPitchStep) pitchDifference = -maxPitchStep;
+    g_fManagedAssetSentryPitch[entity] += pitchDifference;
+
+    float turretAngles[3];
+    if (g_bManagedAssetTF2SentryVisual[entity]
+        && HasEntProp(entity, Prop_Send, "m_flPoseParameter")
+        && GetEntPropArraySize(entity, Prop_Send, "m_flPoseParameter") >= 2)
+    {
+        float relativeYaw = NormalizeSentryAngle(g_fManagedAssetSentryYaw[entity] - g_fManagedAssetSentryBaseYaw[entity]);
+        SetEntPropFloat(entity, Prop_Send, "m_flPoseParameter", (g_fManagedAssetSentryPitch[entity] + 50.0) / 100.0, 0);
+        SetEntPropFloat(entity, Prop_Send, "m_flPoseParameter", (relativeYaw + 180.0) / 360.0, 1);
+        turretAngles[0] = 0.0; turretAngles[1] = g_fManagedAssetSentryBaseYaw[entity]; turretAngles[2] = 0.0;
+    }
+    else
+    {
+        turretAngles[0] = g_fManagedAssetSentryPitch[entity];
+        turretAngles[1] = g_fManagedAssetSentryYaw[entity];
+        turretAngles[2] = 0.0;
+    }
+    TeleportEntity(entity, NULL_VECTOR, turretAngles, NULL_VECTOR);
+
+    if (!hasTarget)
+    {
+        SetTF2SentryAnimation(entity, "idle_off");
+        return;
+    }
+    bool aligned = FloatAbs(NormalizeSentryAngle(desiredYaw - g_fManagedAssetSentryYaw[entity])) <= 9.0
+        && FloatAbs(desiredPitch - g_fManagedAssetSentryPitch[entity]) <= 9.0;
+    if (!aligned)
+    {
+        SetTF2SentryAnimation(entity, "idle_off");
+        return;
+    }
+    SetTF2SentryAnimation(entity, "fire");
+    if (now < g_fManagedAssetNextAttack[entity]) return;
+
+    int owner = GetClientOfUserId(g_iManagedAssetOwnerUserId[entity]);
+    if (owner <= 0 || !IsClientInGame(owner)) owner = 0;
+    float damage = (g_fManagedAssetDamage[entity] > 0.0) ? g_fManagedAssetDamage[entity] : 12.0;
+    SDKHooks_TakeDamage(target, entity, owner, damage, DMG_BULLET);
+    EmitSoundToAll("weapons/m249/m249-1.wav", entity, SNDCHAN_WEAPON, SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.65, SNDPITCH_NORMAL);
+    if (g_iAPCTracerSprite > 0)
+    {
+        int color[4];
+        if (g_iManagedAssetTeam[entity] == TEAM_T) { color[0] = 255; color[1] = 72; color[2] = 72; color[3] = 230; }
+        else { color[0] = 72; color[1] = 132; color[2] = 255; color[3] = 230; }
+        TE_SetupBeamPoints(start, targetPosition, g_iAPCTracerSprite, 0, 0, 0, 0.06, 1.5, 0.5, 0, 0.0, color, 0);
+        TE_SendToAll(0.0);
+    }
+    g_fManagedAssetNextAttack[entity] = now + ((g_fManagedAssetAttackInterval[entity] > 0.05) ? g_fManagedAssetAttackInterval[entity] : 0.34);
+}
 void FireAPCTurret(int entity, const float origin[3], float now)
 {
     int team = g_iManagedAssetTeam[entity];
@@ -4788,8 +4939,11 @@ public Action Timer_ManagedAssets(Handle timer)
         {
             if (g_iManagedAssetSentryLevel[entity] >= 3)
                 TickLevel3Sentry(entity, now);
-            else if (now >= g_fManagedAssetNextAttack[entity])
-                FireAPCTurret(entity, g_vManagedAssetTarget[entity], now);
+            else if (now >= g_fManagedAssetNextThink[entity])
+            {
+                TickBasicSentry(entity, now);
+                g_fManagedAssetNextThink[entity] = now + SENTRY_BASIC_INTERVAL;
+            }
         }
         else if (type == Asset_Dispenser)
         {
@@ -5091,6 +5245,11 @@ bool StartStationaryAPCSentry(int owner, const float target[3], bool level3)
     else
     {
         g_iManagedAssetSentryLevel[sentry] = 1;
+        SetTF2SentryAnimation(sentry, "idle_off");
+        g_fManagedAssetSentryBaseYaw[sentry] = angles[1];
+        g_fManagedAssetSentryYaw[sentry] = angles[1];
+        g_fManagedAssetSentryPitch[sentry] = 0.0;
+        g_iManagedAssetSentrySweepDirection[sentry] = 1;
         g_fManagedAssetDamage[sentry] = 12.0;
         g_fManagedAssetRadius[sentry] = 1250.0;
         g_fManagedAssetAttackInterval[sentry] = 0.34;
@@ -6740,6 +6899,35 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
     LogMessage("[CSS-MW2] Round ended; active reinforcements retained until their individual lifetime expires.");
 }
 
+public Action Cmd_SentryDiagnostics(int client, int args)
+{
+    if (!IsValidClient(client)) return Plugin_Handled;
+    int active = 0, level3 = 0, field = 0, printed = 0;
+    for (int entity = MaxClients + 1; entity < MW2_MAX_ASSET_ENTS; entity++)
+    {
+        if (!g_bManagedAsset[entity] || g_iManagedAssetType[entity] != Asset_Sentry || !IsValidEntity(entity)) continue;
+        active++;
+        if (g_iManagedAssetSentryLevel[entity] >= 3) level3++; else field++;
+        if (printed < 4)
+        {
+            int sequence = -1;
+            float cycle = -1.0;
+            if (HasEntProp(entity, Prop_Send, "m_nSequence")) sequence = GetEntProp(entity, Prop_Send, "m_nSequence");
+            if (HasEntProp(entity, Prop_Send, "m_flCycle")) cycle = GetEntPropFloat(entity, Prop_Send, "m_flCycle");
+            PrintToChat(client, "\x04[MW2 Sentry]\x01 #%d team=%d tier=%d HP=%.0f target=%d yaw=%.0f pitch=%.0f seq=%d cycle=%.2f TF2visual=%d anim=%d.",
+                entity, g_iManagedAssetTeam[entity], g_iManagedAssetSentryLevel[entity],
+                g_fManagedAssetHealth[entity], g_iManagedAssetSentryTarget[entity],
+                g_fManagedAssetSentryYaw[entity], g_fManagedAssetSentryPitch[entity],
+                sequence, cycle, g_bManagedAssetTF2SentryVisual[entity], g_iManagedAssetSentryAnimation[entity]);
+            printed++;
+        }
+    }
+    PrintToChat(client, "\x04[MW2 Sentry]\x01 Active=%d (Level3=%d field=%d) | model=%s/%d turret=%s/%d | tracer=%d.",
+        active, level3, field, g_sSentryModel, g_iSentryModelIndex, g_sTurretModel, g_iTurretModelIndex, g_iAPCTracerSprite);
+    LogMessage("[CSS-MW2] Sentry diagnostics: active=%d level3=%d field=%d model=%s/%d turret=%s/%d.",
+        active, level3, field, g_sSentryModel, g_iSentryModelIndex, g_sTurretModel, g_iTurretModelIndex);
+    return Plugin_Handled;
+}
 public Action Cmd_AssetDiagnostics(int client, int args)
 {
     if (!IsValidClient(client)) return Plugin_Handled;

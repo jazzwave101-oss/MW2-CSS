@@ -84,3 +84,12 @@ The TF2 Skeleton source was audited as a reference, but playable Skeleton NPCs a
 - The sentry rocket uses the stock CS:S HE grenade world model by default and keeps the managed scripted trajectory/damage. Its impact plays `weapons/hegrenade/explode5.wav`.
 - `!mw2_assetdiag` now reports the primary sentry MDL companions, important sentry VMT/VTF files and both CS:S sound files.
 - These changes still require live Windows x64 CS:S testing; CI compile success alone cannot verify model materials or animation playback.
+## v0.7.5-dev5 sentry control and material import
+
+- Both Level 3 and basic field sentries now acquire visible enemies using eye and upper-torso traces. The basic turret scans at 10 Hz, sweeps ±65 degrees while idle, smoothly tracks a target and fires only once aligned.
+- If the optional HL2 floor turret model is missing, the basic field turret reuses the supplied TF2 Level 3 sentry model, including its pose/animation support.
+- The TF2 model receives `DefaultAnim=idle_off` at spawn. Animation input acceptance is checked and a failure is written to the server log. The minigun animation is no longer reset on every 0.10-second bullet.
+- Added `!mw2_sentrydiag` to report active sentries, current target, health, yaw/pitch, sequence/cycle and selected visual model.
+- The new uploaded RAR contains 60 VMTs and 79 VTFs. Its materials were one directory too high relative to `$basetexture` paths, so they are now placed under `materials/models/buildables/`. TF2 cloak/building-invisibility proxies were removed, and missing external lightwarp/normal references use included TF2 textures.
+- The corrected local asset ZIP contains 87 MDL files plus VVD/VTX/PHY companions, all 60 VMTs and 79 VTFs. Texture reference validation found no missing VTF references in the adapted VMTs.
+- This implementation remains a SourcePawn simulation, not TF2's native building entity. Compile success still requires live CS:S testing for firing, rotation, sequence playback and material rendering.
