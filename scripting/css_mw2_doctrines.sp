@@ -104,7 +104,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.6.0"
+#define PLUGIN_VERSION "0.7.0-dev1"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -211,6 +211,7 @@ ConVar g_cvReinforcementMaxActive;
 ConVar g_cvReinforcementLifetime;
 ConVar g_cvReinforcementReserveSlots;
 ConVar g_cvReinforcementDifficulty;
+ConVar g_cvBotSupportChance;
 ConVar g_cvHL2NPCEnabled;
 ConVar g_cvHL2NPCMaxActive;
 ConVar g_cvHL2NPCLifetime;
@@ -325,6 +326,7 @@ int g_iManagedBotRole[MAXPLAYERS + 1];
 int g_iManagedBotKind[MAXPLAYERS + 1];
 float g_fManagedBotExpires[MAXPLAYERS + 1];
 float g_fManagedBotNextSupport[MAXPLAYERS + 1];
+float g_fManagedBotNextKillstreak[MAXPLAYERS + 1];
 char g_sManagedBotName[MAXPLAYERS + 1][32];
 
 bool g_bReinforcementPending;
@@ -395,12 +397,13 @@ public void OnPluginStart()
     g_cvTrolldierGrenades = CreateConVar("sm_cssmw2_trolldier_he_grenades", "4", "HE grenades granted per Trolldier life.", FCVAR_NONE, true, 1.0, true, 8.0);
     g_cvReinforcementsEnabled = CreateConVar("sm_cssmw2_reinforcements_enabled", "1", "Enable native CS:S bot reinforcement call-ins.", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvReinforcementMaxActive = CreateConVar("sm_cssmw2_reinforcement_max_active", "6", "Maximum simultaneously managed reinforcement bots across both teams.", FCVAR_NONE, true, 1.0, true, 16.0);
-    g_cvReinforcementLifetime = CreateConVar("sm_cssmw2_reinforcement_lifetime", "60.0", "Lifetime in seconds for a managed reinforcement bot.", FCVAR_NONE, true, 10.0, true, 240.0);
+    g_cvReinforcementLifetime = CreateConVar("sm_cssmw2_reinforcement_lifetime", "180.0", "Lifetime in seconds for a managed reinforcement bot; survives round transitions.", FCVAR_NONE, true, 10.0, true, 240.0);
     g_cvReinforcementReserveSlots = CreateConVar("sm_cssmw2_reinforcement_reserve_slots", "2", "Player slots to leave free for incoming human players before adding reinforcement bots.", FCVAR_NONE, true, 0.0, true, 8.0);
     g_cvReinforcementDifficulty = CreateConVar("sm_cssmw2_reinforcement_difficulty", "2", "CS:S bot skill: 0 easy, 1 normal, 2 hard, 3 expert.", FCVAR_NONE, true, 0.0, true, 3.0);
+    g_cvBotSupportChance = CreateConVar("sm_cssmw2_bot_support_chance", "50", "Percent chance that each MW2 reinforcement bot selects Support doctrine instead of Conventional.", FCVAR_NONE, true, 0.0, true, 100.0);
     g_cvHL2NPCEnabled = CreateConVar("sm_cssmw2_hl2npc_enabled", "0", "Enable real HL2 NPC reinforcements only after a compatible NPCs-in-CS:S extension is installed (Linux only).", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvHL2NPCMaxActive = CreateConVar("sm_cssmw2_hl2npc_max_active", "24", "Maximum simultaneously managed HL2 NPCs (15 zombies + one Antlion Guard by default).", FCVAR_NONE, true, 1.0, true, 64.0);
-    g_cvHL2NPCLifetime = CreateConVar("sm_cssmw2_hl2npc_lifetime", "120.0", "HL2 NPC lifetime in seconds; 0 means until round end or map change. 120 seconds is a safe default for roundless CSS:DM.", FCVAR_NONE, true, 0.0, true, 900.0);
+    g_cvHL2NPCLifetime = CreateConVar("sm_cssmw2_hl2npc_lifetime", "180.0", "HL2 NPC lifetime in seconds; 0 means no timed expiry. NPCs persist across round transitions.", FCVAR_NONE, true, 0.0, true, 900.0);
     g_cvHL2NPCZombieHealth = CreateConVar("sm_cssmw2_hl2npc_zombie_health", "300", "Classic HL2 zombie health; 300 = six times the standard 50 HP.", FCVAR_NONE, true, 50.0, true, 2000.0);
     g_cvHL2NPCAntlionHealth = CreateConVar("sm_cssmw2_hl2npc_antlionguard_health", "300", "Antlion Guard health (HL2 default is 500).", FCVAR_NONE, true, 100.0, true, 5000.0);
     g_cvSkinAutoAssign = CreateConVar("sm_cssmw2_skin_auto_assign", "1", "Assign doctrine roles from the player's selected CS:S player model.", FCVAR_NONE, true, 0.0, true, 1.0);
@@ -2458,14 +2461,18 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
     }
 
     if (IsValidClient(attacker) && IsValidClient(victim) && attacker != victim
-        && !g_bManagedBot[attacker] && !g_bManagedBot[victim]
         && GetClientTeam(attacker) != GetClientTeam(victim))
     {
-        AwardConventionalKill(attacker);
-        if (g_iDoctrine[attacker] == Doctrine_Support && GetClientRole(attacker) == Role_Sniper)
-            GiveSniperCash(attacker, 1000, "enemy kill");
-        AwardWarCredits(attacker, 1);
-        AwardAssistCredits(victim, attacker);
+        bool attackerParticipates = !IsFakeClient(attacker) || g_bManagedBot[attacker];
+        bool victimParticipates = !IsFakeClient(victim) || g_bManagedBot[victim];
+        if (attackerParticipates && victimParticipates)
+        {
+            AwardConventionalKill(attacker);
+            if (g_iDoctrine[attacker] == Doctrine_Support && GetClientRole(attacker) == Role_Sniper)
+                GiveSniperCash(attacker, 1000, "enemy kill");
+            AwardWarCredits(attacker, 1);
+            AwardAssistCredits(victim, attacker);
+        }
     }
     ClearDamageForVictim(victim);
 }
@@ -2570,14 +2577,9 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
     if (!IsValidClient(victim) || !IsValidClient(attacker) || victim == attacker)
         return;
 
-    if (g_bManagedBot[attacker])
-    {
-        if (g_iManagedBotRole[attacker] == Role_Pyro && GetClientTeam(attacker) != GetClientTeam(victim))
-            IgniteEntity(victim, 2.5);
-        return;
-    }
-    if (g_bManagedBot[victim])
-        return;
+    if (g_bManagedBot[attacker] && g_iManagedBotRole[attacker] == Role_Pyro
+        && GetClientTeam(attacker) != GetClientTeam(victim))
+        IgniteEntity(victim, 2.5);
 
     // Role procs are hostile-only even on servers that enable friendly fire.
     if (GetClientTeam(attacker) == GetClientTeam(victim))
@@ -4727,6 +4729,7 @@ void ResetManagedBotState(int client)
     g_iManagedBotKind[client] = Reinforce_None;
     g_fManagedBotExpires[client] = 0.0;
     g_fManagedBotNextSupport[client] = 0.0;
+    g_fManagedBotNextKillstreak[client] = 0.0;
     g_sManagedBotName[client][0] = '\0';
 }
 
@@ -4876,6 +4879,7 @@ public Action Timer_ReinforcementManager(Handle timer)
             g_iManagedBotKind[bot] = g_iPendingReinforcementKind;
             g_fManagedBotExpires[bot] = GetGameTime() + g_cvReinforcementLifetime.FloatValue;
             g_fManagedBotNextSupport[bot] = GetGameTime() + 1.0;
+            g_fManagedBotNextKillstreak[bot] = GetGameTime() + 4.0;
             strcopy(g_sManagedBotName[bot], sizeof(g_sManagedBotName[]), g_sPendingBotName);
             CreateTimer(g_cvLoadoutDelay.FloatValue + 0.25, Timer_ApplyManagedBotLoadout, GetClientUserId(bot), TIMER_FLAG_NO_MAPCHANGE);
 
@@ -4929,8 +4933,169 @@ public Action Timer_ReinforcementManager(Handle timer)
             HealNearbyTeammates(client, 2, 280.0, false);
             g_fManagedBotNextSupport[client] = now + 1.0;
         }
+
+        if (!IsPlayerAlive(client))
+            continue;
+        int botRole = g_iManagedBotRole[client];
+        if (botRole == Role_None)
+            continue;
+        if (g_iDoctrine[client] == Doctrine_Support)
+        {
+            int supportTier = GetSupportTierForCredits(g_iWarCredits[client][botRole]);
+            if (supportTier >= 2 && now >= g_fSupportCooldown[client])
+            {
+                if (ActivateManagedBotSupport(client, botRole))
+                    g_fSupportCooldown[client] = now + SUPPORT_COOLDOWN;
+            }
+        }
+        else if (g_iDoctrine[client] == Doctrine_Conventional && now >= g_fManagedBotNextKillstreak[client])
+        {
+            if (ActivateManagedBotKillstreak(client))
+                g_fManagedBotNextKillstreak[client] = now + 18.0;
+            else
+                g_fManagedBotNextKillstreak[client] = now + 2.0;
+        }
     }
     return Plugin_Continue;
+}
+
+bool GetManagedBotCombatPoint(int bot, int role, float point[3])
+{
+    if (!IsValidClient(bot, true))
+        return false;
+
+    // Medic support fields should stay with the allied group. Offensive
+    // rewards and Pyro pulses are aimed at the nearest visible battlefield.
+    if (role == Role_Medic)
+    {
+        GetClientAbsOrigin(bot, point);
+        return true;
+    }
+
+    int team = GetClientTeam(bot);
+    int best = 0;
+    float bestDistance = 999999.0;
+    float botOrigin[3];
+    GetClientAbsOrigin(bot, botOrigin);
+    for (int target = 1; target <= MaxClients; target++)
+    {
+        if (target == bot || !IsValidClient(target, true) || GetClientTeam(target) == team)
+            continue;
+        float targetOrigin[3];
+        GetClientAbsOrigin(target, targetOrigin);
+        float distance = GetVectorDistance(botOrigin, targetOrigin);
+        if (distance < bestDistance)
+        {
+            bestDistance = distance;
+            best = target;
+        }
+    }
+
+    if (best > 0)
+    {
+        GetClientAbsOrigin(best, point);
+        point[2] += 8.0;
+        return true;
+    }
+
+    GetClientAbsOrigin(bot, point);
+    return true;
+}
+
+bool ActivateManagedBotKillstreak(int bot)
+{
+    if (!IsValidClient(bot, true) || !g_bManagedBot[bot]
+        || g_iDoctrine[bot] != Doctrine_Conventional)
+        return false;
+
+    int role = g_iManagedBotRole[bot];
+    if (role == Role_None)
+        return false;
+
+    // Leave slot four (index 3) to human players: it creates another squad
+    // and could otherwise cause recursive reinforcement spam.
+    for (int slot = 2; slot >= 0; slot--)
+    {
+        if (g_iRewardStock[bot][role][slot] <= 0)
+            continue;
+
+        if (IsTargetReward(role, slot))
+        {
+            float point[3];
+            if (!GetManagedBotCombatPoint(bot, role, point))
+                return false;
+            ExecuteKillstreakAtPoint(bot, slot, point);
+        }
+        else
+        {
+            g_iRewardStock[bot][role][slot]--;
+            ExecuteNonTargetReward(bot, role, slot);
+        }
+
+        LogMessage("[CSS-MW2] Managed bot %N activated Conventional reward slot %d.", bot, slot + 1);
+        return true;
+    }
+    return false;
+}
+
+bool ActivateManagedBotSupport(int bot, int role)
+{
+    if (!IsValidClient(bot, true) || !g_bManagedBot[bot]
+        || g_iDoctrine[bot] != Doctrine_Support)
+        return false;
+
+    float now = GetGameTime();
+    float point[3];
+    GetManagedBotCombatPoint(bot, role, point);
+
+    switch (role)
+    {
+        case Role_Soldier:
+        {
+            GiveGrenade(bot, "weapon_hegrenade", 1);
+        }
+        case Role_Pyro:
+        {
+            if (!CreateManagedZone(ZONE_INCENDIARY, GetClientUserId(bot), GetClientTeam(bot), point, 220.0, 5.0))
+                return false;
+            IgniteEnemiesInRadius(bot, point, 220.0, 3.0);
+        }
+        case Role_Sniper:
+        {
+            AnnounceNearbyEnemies(bot, 1800.0);
+        }
+        case Role_Medic:
+        {
+            GrantTeamOverheal(bot, 25, 750.0);
+            HealNearbyTeammates(bot, 3, 450.0, false);
+        }
+        case Role_Heavy:
+        {
+            g_fSpeedBuffUntil[bot] = now + 8.0;
+            g_fDamageBoostUntil[bot] = now + 8.0;
+        }
+        case Role_Demoman:
+        {
+            GiveGrenade(bot, "weapon_hegrenade", 1);
+            g_fSpeedBuffUntil[bot] = now + 7.0;
+        }
+        case Role_Engineer:
+        {
+            RefillTeamSupply(bot);
+        }
+        case Role_Scout:
+        {
+            g_fSpeedBuffUntil[bot] = now + 8.0;
+            g_fScoutRageUntil[bot] = now + 8.0;
+        }
+        default:
+        {
+            return false;
+        }
+    }
+
+    LogMessage("[CSS-MW2] Managed bot %N activated Support ability for role %d.", bot, role);
+    return true;
 }
 
 public Action Timer_ApplyManagedBotLoadout(Handle timer, any userId)
@@ -4942,7 +5107,11 @@ public Action Timer_ApplyManagedBotLoadout(Handle timer, any userId)
     int role = g_iManagedBotRole[bot];
     int kind = g_iManagedBotKind[bot];
     g_iRole[bot] = role;
-    g_iDoctrine[bot] = Doctrine_Conventional;
+    if (g_iDoctrine[bot] == Doctrine_None)
+    {
+        int supportChance = (g_cvBotSupportChance != null) ? g_cvBotSupportChance.IntValue : 50;
+        g_iDoctrine[bot] = (GetRandomInt(1, 100) <= supportChance) ? Doctrine_Support : Doctrine_Conventional;
+    }
 
     char roleModel[PLATFORM_MAX_PATH];
     GetRolePlayerModel(role, roleModel, sizeof(roleModel));
@@ -4955,7 +5124,7 @@ public Action Timer_ApplyManagedBotLoadout(Handle timer, any userId)
     RemoveWeaponSlot(bot, 4);
 
     char primary[32], secondary[32];
-    GetRoleLoadout(role, Doctrine_Conventional, primary, sizeof(primary), secondary, sizeof(secondary));
+    GetRoleLoadout(role, g_iDoctrine[bot], primary, sizeof(primary), secondary, sizeof(secondary));
     int health = 300;
 
     switch (kind)
@@ -5025,6 +5194,7 @@ public Action Timer_ApplyManagedBotLoadout(Handle timer, any userId)
     }
 
     SetManagedBotHealth(bot, 300);
+    ApplySpawnPassives(bot);
     return Plugin_Stop;
 }
 
@@ -5375,19 +5545,11 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 {
     g_bRoundEnding = true;
     CreateTimer(8.0, Timer_ClearRoundEndingFlag, _, TIMER_FLAG_NO_MAPCHANGE);
-    if (g_bHL2NPCWavePending)
-        FailPendingHL2NPCWave("round ended during deployment");
-    CleanupAllManagedHL2NPCs();
-    if (g_bReinforcementPending)
-        FailPendingReinforcementCall("round ended during deployment");
-    for (int client = 1; client <= MaxClients; client++)
-    {
-        if (g_bManagedBot[client] && IsClientInGame(client))
-        {
-            g_fManagedBotExpires[client] = GetGameTime() + 5.0;
-            KickReinforcementBot(client, "MW2 reinforcement round ended");
-        }
-    }
+    // Active managed CS:S bots and HL2 NPCs deliberately survive round_end.
+    // Their original deployment expiry timestamps remain authoritative, so a
+    // three-minute wave can cross round boundaries without being respawned.
+    // Pending squads/waves are also allowed to finish assembling across rounds.
+    LogMessage("[CSS-MW2] Round ended; active reinforcements retained until their individual lifetime expires.");
 }
 
 public Action Cmd_HL2NPCDiagnostics(int client, int args)
