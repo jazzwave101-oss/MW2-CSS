@@ -99,6 +99,7 @@
 #pragma newdecls required
 
 #include <sourcemod>
+#include <cstrike>
 #include <sdktools>
 #include <sdktools_tempents>
 #include <sdktools_tempents_stocks>
@@ -213,6 +214,7 @@ ConVar g_cvReinforcementMaxActive;
 ConVar g_cvReinforcementLifetime;
 ConVar g_cvReinforcementReserveSlots;
 ConVar g_cvReinforcementDifficulty;
+ConVar g_cvReinforcementLiveSpawn;
 ConVar g_cvBotSupportChance;
 ConVar g_cvHL2NPCEnabled;
 ConVar g_cvHL2NPCMaxActive;
@@ -325,6 +327,7 @@ Handle g_hManagedZoneTimer;
 // native CS:S bots created by bot_add_ct/bot_add_t, then tagged with unique
 // runtime names after they connect (the add-command name arg is a profile selector).
 bool g_bManagedBot[MAXPLAYERS + 1];
+bool g_bManagedBotLoadoutQueued[MAXPLAYERS + 1];
 int g_iManagedBotOwnerUserId[MAXPLAYERS + 1];
 int g_iManagedBotGroup[MAXPLAYERS + 1];
 int g_iManagedBotRole[MAXPLAYERS + 1];
@@ -405,6 +408,7 @@ public void OnPluginStart()
     g_cvReinforcementLifetime = CreateConVar("sm_cssmw2_reinforcement_lifetime", "180.0", "Lifetime in seconds for a managed reinforcement bot; survives round transitions.", FCVAR_NONE, true, 10.0, true, 240.0);
     g_cvReinforcementReserveSlots = CreateConVar("sm_cssmw2_reinforcement_reserve_slots", "2", "Player slots to leave free for incoming human players before adding reinforcement bots.", FCVAR_NONE, true, 0.0, true, 8.0);
     g_cvReinforcementDifficulty = CreateConVar("sm_cssmw2_reinforcement_difficulty", "2", "CS:S bot skill: 0 easy, 1 normal, 2 hard, 3 expert.", FCVAR_NONE, true, 0.0, true, 3.0);
+    g_cvReinforcementLiveSpawn = CreateConVar("sm_cssmw2_reinforcement_live_spawn", "1", "Force newly called reinforcement bots to spawn immediately during an active round.", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvBotSupportChance = CreateConVar("sm_cssmw2_bot_support_chance", "50", "Percent chance that each MW2 reinforcement bot selects Support doctrine instead of Conventional.", FCVAR_NONE, true, 0.0, true, 100.0);
     g_cvHL2NPCEnabled = CreateConVar("sm_cssmw2_hl2npc_enabled", "0", "Enable real HL2 NPC reinforcements only after a compatible NPCs-in-CS:S extension is installed (Linux only).", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvHL2NPCMaxActive = CreateConVar("sm_cssmw2_hl2npc_max_active", "24", "Maximum simultaneously managed HL2 NPCs (15 zombies + one Antlion Guard by default).", FCVAR_NONE, true, 1.0, true, 64.0);
@@ -488,6 +492,7 @@ public void OnPluginStart()
 
 public void OnMapStart()
 {
+    Market_OnMapStart();
     for (int team = 0; team < 4; team++)
     {
         g_bRecentTeamSpawnValid[team] = false;
@@ -505,6 +510,7 @@ public void OnMapStart()
 
 public void OnMapEnd()
 {
+    Market_OnMapEnd();
     for (int zone = 0; zone < MAX_ACTIVE_ZONES; zone++) g_bManagedZoneActive[zone] = false;
     for (int entity = MaxClients + 1; entity < MW2_MAX_ASSET_ENTS; entity++)
     {
@@ -2158,14 +2164,16 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
     if (!IsValidClient(client))
         return;
 
+    Market_InitializeClient(client);
+
     if (SetHL2NPCPlayerTargetName(client))
         RefreshManagedHL2NPCRelationships();
 
     if (g_bManagedBot[client])
     {
-        // CS:S bots respawn through their native AI lifecycle. Reapply their
-        // assigned reinforcement role after CSS:DM finishes its spawn setup.
-        CreateTimer(g_cvLoadoutDelay.FloatValue + 0.25, Timer_ApplyManagedBotLoadout, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
+        // Managed bots may be spawned immediately during a live round or by
+        // the normal CS:S round lifecycle. Queue one loadout for each spawn.
+        QueueManagedBotLoadout(client);
         return;
     }
     // Humans and ordinary CS:S bots both receive a role from their current
@@ -2499,6 +2507,7 @@ public Action Timer_ClearRoundEndingFlag(Handle timer)
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
     g_bRoundEnding = false;
+    Market_OnRoundStart();
     // Reward stock, War Credits and half-kill progress carry through round transitions.
     CreateTimer(1.0, Timer_ShowRoundDoctrineMenus, _, TIMER_FLAG_NO_MAPCHANGE);
     CreateTimer(1.25, Timer_RoundSniperBonus, _, TIMER_FLAG_NO_MAPCHANGE);
@@ -4869,6 +4878,7 @@ void KickReinforcementBot(int client, const char[] reason)
 void ResetManagedBotState(int client)
 {
     g_bManagedBot[client] = false;
+    g_bManagedBotLoadoutQueued[client] = false;
     g_bReinforcementKickIssued[client] = false;
     g_fReinforcementNextKickAttempt[client] = 0.0;
     g_iManagedBotOwnerUserId[client] = 0;
@@ -5029,7 +5039,21 @@ public Action Timer_ReinforcementManager(Handle timer)
             g_fManagedBotNextSupport[bot] = GetGameTime() + 1.0;
             g_fManagedBotNextKillstreak[bot] = GetGameTime() + 4.0;
             strcopy(g_sManagedBotName[bot], sizeof(g_sManagedBotName[]), g_sPendingBotName);
-            CreateTimer(g_cvLoadoutDelay.FloatValue + 0.25, Timer_ApplyManagedBotLoadout, GetClientUserId(bot), TIMER_FLAG_NO_MAPCHANGE);
+            // bot_add_* can connect a bot without giving it an active-round
+            // spawn. Respawn explicitly so a clutch call-in can fight now,
+            // rather than waiting for the next round transition.
+            bool forcedLiveSpawn = false;
+            if (!IsPlayerAlive(bot) && g_cvReinforcementLiveSpawn.BoolValue && !g_bRoundEnding)
+            {
+                CS_RespawnPlayer(bot);
+                forcedLiveSpawn = IsPlayerAlive(bot);
+            }
+
+            if (IsPlayerAlive(bot))
+                QueueManagedBotLoadout(bot);
+
+            if (forcedLiveSpawn)
+                PrintToChatAll("\x04[MW2]\x01 %N's reinforcements have entered the live round!", bot);
 
             g_iPendingReinforcementSpawned++;
             g_iPendingReinforcementRemaining--;
@@ -5246,9 +5270,20 @@ bool ActivateManagedBotSupport(int bot, int role)
     return true;
 }
 
+void QueueManagedBotLoadout(int bot)
+{
+    if (!IsValidClient(bot, true) || !g_bManagedBot[bot] || g_bManagedBotLoadoutQueued[bot])
+        return;
+
+    g_bManagedBotLoadoutQueued[bot] = true;
+    CreateTimer(g_cvLoadoutDelay.FloatValue + 0.25, Timer_ApplyManagedBotLoadout, GetClientUserId(bot), TIMER_FLAG_NO_MAPCHANGE);
+}
+
 public Action Timer_ApplyManagedBotLoadout(Handle timer, any userId)
 {
     int bot = GetClientOfUserId(userId);
+    if (bot > 0 && bot <= MaxClients)
+        g_bManagedBotLoadoutQueued[bot] = false;
     if (!IsValidClient(bot, true) || !g_bManagedBot[bot])
         return Plugin_Stop;
 
@@ -5790,6 +5825,7 @@ public Action Cmd_ReinforcementDiagnostics(int client, int args)
 
 public void OnPluginEnd()
 {
+    Market_OnPluginEnd();
     for (int zone = 0; zone < MAX_ACTIVE_ZONES; zone++) g_bManagedZoneActive[zone] = false;
     if (g_hReinforcementManagerTimer != null)
     {
