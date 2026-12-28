@@ -109,6 +109,7 @@ void Market_OnPluginStart()
 
     RegConsoleCmd("sm_buy", Market_CmdBuy, "Open the MW2 demand-priced weapon market.");
     RegConsoleCmd("sm_market", Market_CmdBuy, "Alias for !buy.");
+    RegConsoleCmd("sm_ammo", Market_CmdAmmo, "Purchase ammunition for your current primary and sidearm.");
 
     AddCommandListener(Market_BlockDefaultBuy, "buy");
     AddCommandListener(Market_BlockDefaultBuy, "buyequip");
@@ -299,7 +300,7 @@ public Action Market_BlockDefaultBuy(int client, const char[] command, int argc)
     if (!IsValidClient(client))
         return Plugin_Continue;
 
-    PrintToChat(client, "\x04[MW2 Market]\x01 Use !buy to purchase weapons. The standard CS:S buy menu is disabled.");
+    PrintToChat(client, "\x04[MW2 Market]\x01 Use !buy for weapons or !ammo for ammunition. The standard CS:S buy menu is disabled.");
     return Plugin_Handled;
 }
 
@@ -330,8 +331,10 @@ bool Market_BuyWeapon(int client, int weaponId, bool quiet = false)
     }
 
     int slot = g_iMarketWeaponSlot[weaponId];
-    // One primary, one sidearm, and one grenade type can be carried at a time.
-    Market_RemoveClaimsForSlot(client, slot);
+    // Primaries and sidearms replace their own slot. Different grenade types
+    // are independent purchases and may be carried together.
+    if (slot == 0 || slot == 1)
+        Market_RemoveClaimsForSlot(client, slot);
 
     g_bMarketInternalGive[client] = true;
     int weapon = GivePlayerItem(client, g_sMarketWeaponClass[weaponId]);
@@ -396,6 +399,56 @@ void Market_EquipBotRole(int client, int role)
     Market_BuyWeapon(client, primary, true);
 }
 
+bool Market_RefillAmmo(int client)
+{
+    if (!IsValidClient(client, true))
+        return false;
+
+    const int price = 350;
+    Market_InitializeClient(client);
+    int cash = Market_GetCash(client);
+    if (cash < price)
+    {
+        PrintToChat(client, "\\x04[MW2 Market]\\x01 Ammo resupply costs $%d; your balance is $%d.", price, cash);
+        return false;
+    }
+
+    int totalGiven = 0;
+    for (int slot = 0; slot <= 1; slot++)
+    {
+        int weapon = GetPlayerWeaponSlot(client, slot);
+        if (weapon <= MaxClients || !IsValidEntity(weapon)
+            || !HasEntProp(weapon, Prop_Send, "m_iPrimaryAmmoType"))
+            continue;
+
+        int ammoType = GetEntProp(weapon, Prop_Send, "m_iPrimaryAmmoType");
+        if (ammoType < 0)
+            continue;
+
+        int amount = (slot == 0) ? 90 : 45;
+        totalGiven += GivePlayerAmmo(client, amount, ammoType, true);
+    }
+
+    if (totalGiven <= 0)
+    {
+        PrintToChat(client, "\\x04[MW2 Market]\\x01 Your primary and sidearm reserve ammo are already full, or you have no purchased guns.");
+        return false;
+    }
+
+    Market_SetCash(client, cash - price);
+    PrintToChat(client, "\\x04[MW2 Market]\\x01 Ammo resupplied for $%d (%d rounds added). Balance: $%d.",
+        price, totalGiven, Market_GetCash(client));
+    return true;
+}
+
+public Action Market_CmdAmmo(int client, int args)
+{
+    if (!IsValidClient(client))
+        return Plugin_Handled;
+    Market_RefillAmmo(client);
+    return Plugin_Handled;
+}
+
 void Market_ShowMenu(int client)
 {
     if (!IsValidClient(client, true))
@@ -411,6 +464,7 @@ void Market_ShowMenu(int client)
             g_sMarketWeaponLabel[i], Market_GetPrice(i), g_iMarketDemand[i]);
         menu.AddItem(info, label);
     }
+    menu.AddItem("ammo", "Ammo resupply  |  $350");
     menu.ExitButton = true;
     menu.Display(client, MENU_TIME_FOREVER);
 }
@@ -434,8 +488,13 @@ public int Market_MenuHandler(Menu menu, MenuAction action, int client, int item
     {
         char info[12];
         menu.GetItem(item, info, sizeof(info));
-        int weaponId = StringToInt(info);
-        Market_BuyWeapon(client, weaponId, false);
+        if (StrEqual(info, "ammo", false))
+            Market_RefillAmmo(client);
+        else
+        {
+            int weaponId = StringToInt(info);
+            Market_BuyWeapon(client, weaponId, false);
+        }
         if (IsValidClient(client, true))
             Market_ShowMenu(client);
     }
