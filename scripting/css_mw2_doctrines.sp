@@ -249,6 +249,11 @@ ConVar g_cvSentry3RocketDamage;
 ConVar g_cvSentry3RocketRadius;
 ConVar g_cvSentry3RocketAmmo;
 ConVar g_cvSentry3RocketInterval;
+ConVar g_cvSentry3ShellAmmo;
+ConVar g_cvSentry3RearmShells;
+ConVar g_cvSentry3RearmRockets;
+ConVar g_cvSentry3RearmCost;
+ConVar g_cvSentry3RearmDistance;
 
 int g_iRole[MAXPLAYERS + 1];
 int g_iDoctrine[MAXPLAYERS + 1];
@@ -317,6 +322,7 @@ float g_vManagedAssetVelocity[MW2_MAX_ASSET_ENTS][3];
 float g_fManagedAssetNextTargetScan[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetHuntUntil[MW2_MAX_ASSET_ENTS];
 int g_iManagedAssetSentryLevel[MW2_MAX_ASSET_ENTS];
+int g_iManagedAssetSentryShellAmmo[MW2_MAX_ASSET_ENTS];
 int g_iManagedAssetSentryRocketAmmo[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetSentryNextRocket[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetSentryBaseYaw[MW2_MAX_ASSET_ENTS];
@@ -462,6 +468,11 @@ public void OnPluginStart()
     g_cvSentry3RocketRadius = CreateConVar("sm_cssmw2_sentry3_rocket_radius", "180.0", "Level 3 sentry rocket blast radius.", FCVAR_NONE, true, 32.0, true, 600.0);
     g_cvSentry3RocketAmmo = CreateConVar("sm_cssmw2_sentry3_rocket_ammo", "20", "Rocket ammunition carried by a Level 3 sentry.", FCVAR_NONE, true, 0.0, true, 100.0);
     g_cvSentry3RocketInterval = CreateConVar("sm_cssmw2_sentry3_rocket_interval", "3.0", "Seconds between Level 3 sentry rockets.", FCVAR_NONE, true, 0.5, true, 30.0);
+    g_cvSentry3ShellAmmo = CreateConVar("sm_cssmw2_sentry3_shell_ammo", "200", "Shell ammunition carried by a Level 3 sentry.", FCVAR_NONE, true, 0.0, true, 1000.0);
+    g_cvSentry3RearmShells = CreateConVar("sm_cssmw2_sentry3_rearm_shells", "40", "Shells restored by one Engineer rearm action.", FCVAR_NONE, true, 1.0, true, 200.0);
+    g_cvSentry3RearmRockets = CreateConVar("sm_cssmw2_sentry3_rearm_rockets", "8", "Rockets restored by one Engineer rearm action.", FCVAR_NONE, true, 0.0, true, 20.0);
+    g_cvSentry3RearmCost = CreateConVar("sm_cssmw2_sentry3_rearm_cost", "300", "Market cash cost for one nearby Level 3 sentry rearm.", FCVAR_NONE, true, 0.0, true, 5000.0);
+    g_cvSentry3RearmDistance = CreateConVar("sm_cssmw2_sentry3_rearm_distance", "220.0", "Maximum distance for the Engineer sentry rearm action.", FCVAR_NONE, true, 64.0, true, 1000.0);
     g_cvBotQuotaMode = FindConVar("bot_quota_mode");
     g_cvBotQuota = FindConVar("bot_quota");
 
@@ -478,6 +489,7 @@ public void OnPluginStart()
     RegConsoleCmd("sm_mw2_botdiag", Cmd_ReinforcementDiagnostics, "Show CS:S native bot reinforcement status.");
     RegConsoleCmd("sm_mw2_npcdiag", Cmd_HL2NPCDiagnostics, "Show optional HL2 NPC extension and managed NPC status.");
     RegConsoleCmd("sm_warfire", Cmd_WarFire, "Fire one of the five manual Scout War Machine explosive rounds.");
+    RegConsoleCmd("sm_sentryrearm", Cmd_SentryRearm, "Engineer: rearm a nearby allied Level 3 sentry.");
 
     RegConsoleCmd("say", Cmd_Say);
     RegConsoleCmd("say_team", Cmd_Say);
@@ -3136,6 +3148,7 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
         g_fManagedAssetNextAttack[entity] = GetGameTime() + 0.8;
         g_fManagedAssetNextTargetScan[entity] = GetGameTime();
         g_iManagedAssetSentryLevel[entity] = 0;
+        g_iManagedAssetSentryShellAmmo[entity] = 0;
         g_iManagedAssetSentryRocketAmmo[entity] = 0;
         g_fManagedAssetSentryNextRocket[entity] = 0.0;
         g_fManagedAssetSentryBaseYaw[entity] = angles[1];
@@ -3225,6 +3238,7 @@ void RemoveManagedAsset(int entity)
     g_fManagedAssetHuntUntil[entity] = 0.0;
     g_fManagedAssetNextTargetScan[entity] = 0.0;
     g_iManagedAssetSentryLevel[entity] = 0;
+    g_iManagedAssetSentryShellAmmo[entity] = 0;
     g_iManagedAssetSentryRocketAmmo[entity] = 0;
     if (IsValidEntity(entity))
         RemoveEntity(entity);
@@ -3790,9 +3804,10 @@ void TickLevel3Sentry(int entity, float now)
     if (owner <= 0 || !IsClientInGame(owner))
         owner = 0;
 
-    if (now >= g_fManagedAssetNextAttack[entity])
+    if (g_iManagedAssetSentryShellAmmo[entity] > 0 && now >= g_fManagedAssetNextAttack[entity])
     {
         SDKHooks_TakeDamage(target, entity, owner, g_cvSentry3BulletDamage.FloatValue, DMG_BULLET);
+        g_iManagedAssetSentryShellAmmo[entity]--;
 
         if (g_iAPCTracerSprite > 0)
         {
@@ -3813,6 +3828,76 @@ void TickLevel3Sentry(int entity, float now)
     }
 
     LaunchLevel3SentryRocket(entity, start, targetPosition, now);
+}
+
+public Action Cmd_SentryRearm(int client, int args)
+{
+    if (!IsValidClient(client, true))
+        return Plugin_Handled;
+
+    if (GetClientRole(client) != Role_Engineer)
+    {
+        PrintToChat(client, "\x04[MW2 Sentry]\x01 Only the Engineer role can rearm a Level 3 sentry.");
+        return Plugin_Handled;
+    }
+
+    float playerOrigin[3];
+    GetClientAbsOrigin(client, playerOrigin);
+    float bestDistance = g_cvSentry3RearmDistance.FloatValue;
+    int bestSentry = -1;
+
+    for (int entity = MaxClients + 1; entity < MW2_MAX_ASSET_ENTS; entity++)
+    {
+        if (!g_bManagedAsset[entity] || g_iManagedAssetType[entity] != Asset_Sentry
+            || g_iManagedAssetSentryLevel[entity] < 3 || !IsValidEntity(entity)
+            || g_iManagedAssetTeam[entity] != GetClientTeam(client))
+            continue;
+
+        float sentryOrigin[3];
+        GetEntPropVector(entity, Prop_Data, "m_vecOrigin", sentryOrigin);
+        float distance = GetVectorDistance(playerOrigin, sentryOrigin);
+        if (distance < bestDistance)
+        {
+            bestDistance = distance;
+            bestSentry = entity;
+        }
+    }
+
+    if (bestSentry < 0)
+    {
+        PrintToChat(client, "\x04[MW2 Sentry]\x01 No allied Level 3 sentry is within %.0f units.", g_cvSentry3RearmDistance.FloatValue);
+        return Plugin_Handled;
+    }
+
+    int maxShells = g_cvSentry3ShellAmmo.IntValue;
+    int maxRockets = g_cvSentry3RocketAmmo.IntValue;
+    int oldShells = g_iManagedAssetSentryShellAmmo[bestSentry];
+    int oldRockets = g_iManagedAssetSentryRocketAmmo[bestSentry];
+    if (oldShells >= maxShells && oldRockets >= maxRockets)
+    {
+        PrintToChat(client, "\x04[MW2 Sentry]\x01 The Level 3 sentry is already fully stocked.");
+        return Plugin_Handled;
+    }
+
+    Market_InitializeClient(client);
+    int cost = g_cvSentry3RearmCost.IntValue;
+    int cash = Market_GetCash(client);
+    if (cash < cost)
+    {
+        PrintToChat(client, "\x04[MW2 Sentry]\x01 Rearm costs $%d; your balance is $%d.", cost, cash);
+        return Plugin_Handled;
+    }
+
+    g_iManagedAssetSentryShellAmmo[bestSentry] = MinInt(maxShells,
+        oldShells + g_cvSentry3RearmShells.IntValue);
+    g_iManagedAssetSentryRocketAmmo[bestSentry] = MinInt(maxRockets,
+        oldRockets + g_cvSentry3RearmRockets.IntValue);
+    Market_SetCash(client, cash - cost);
+
+    PrintToChat(client, "\x04[MW2 Sentry]\x01 Rearmed for $%d. Shells: %d/%d | Rockets: %d/%d.",
+        cost, g_iManagedAssetSentryShellAmmo[bestSentry], maxShells,
+        g_iManagedAssetSentryRocketAmmo[bestSentry], maxRockets);
+    return Plugin_Handled;
 }
 
 void FireAPCTurret(int entity, const float origin[3], float now)
@@ -4420,6 +4505,7 @@ bool StartStationaryAPCSentry(int owner, const float target[3], bool level3)
     if (level3)
     {
         g_iManagedAssetSentryLevel[sentry] = 3;
+        g_iManagedAssetSentryShellAmmo[sentry] = g_cvSentry3ShellAmmo.IntValue;
         g_iManagedAssetSentryRocketAmmo[sentry] = g_cvSentry3RocketAmmo.IntValue;
         g_fManagedAssetSentryNextRocket[sentry] = GetGameTime() + 1.5;
         g_fManagedAssetSentryBaseYaw[sentry] = angles[1];
