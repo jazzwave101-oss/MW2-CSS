@@ -1,6 +1,6 @@
 # Feature specifications and implementation status
 
-Status labels: **Built** means code is present; **Compile-verified** means CI accepted the SourcePawn source; **Live-tested** means exercised in the target CS:S runtime. v0.7.3-dev1 passed CI run #39 with 0 errors and 229 warnings; v0.7.3-dev2 passed run #44 with 0 errors and 229 warnings. Live testing remains pending.
+Status labels: **Built** means code is present; **Compile-verified** means CI accepted the SourcePawn source; **Live-tested** means exercised in the target CS:S runtime. v0.7.3-dev1 passed CI run #39 with 0 errors and 229 warnings; v0.7.3-dev2 passed run #44 with 0 errors and 229 warnings; v0.7.3-dev3 passed run #47 with 0 errors and 231 warnings. Live testing remains pending.
 
 ## Native buy HUD and dynamic weapon economy
 
@@ -58,6 +58,15 @@ Status labels: **Built** means code is present; **Compile-verified** means CI ac
 - Each service tick restores +8 HP, +4 armor and primary/sidearm reserve ammo to nearby living teammates.
 - Live tests still needed for placement, model/material rendering, service radius, team filtering and destruction.
 
+## Ordinary bot loadouts, kill progression and AI
+
+- Ordinary CT/T `bot_quota` clients receive a mapped role from their current CS:S skin; a random team-valid fallback role is assigned if a bot model cannot be mapped.
+- Bot starting cash is initialized only after `m_iAccount` exists. Their normal market purchase path has a tracked direct primary fallback so account timing/purchase failure cannot leave them with only a knife.
+- Human and bot kills on any opposing player client, including ordinary fake-client bots, are eligible to award progression. Conventional players gain kill progress/reward stock; Support players gain War Credits. Team kills remain excluded.
+- Ordinary bots now automatically use Conventional rewards / Support abilities once unlocked. They share the reward executor and nearest-enemy targeting logic used by managed reinforcements; the fourth reinforcement reward is intentionally excluded to prevent recursive bot spawning.
+- `!mw2_botdiag` audits bot count, live bots, missing primary weapons, unmapped roles and missing doctrines. Per-bot role, doctrine, weapons, kills and reward stock are logged to the server console/log.
+- Runtime verification is still required for every bot model, primary weapon selection, kill credit on normal bots, and automatic reward activation on both teams.
+
 ## Reinforcement insertion and lifetime
 
 - Managed CS:S reinforcement bots last 180 seconds by default.
@@ -81,4 +90,5 @@ Skeleton source was inspected, but playable Skeleton NPCs are deferred. Existing
 
 - v0.7.3-dev2 removes the unresolved CSTRIKE translated-alias native call and replaces it with local classname/legacy-alias lookup.
 
+- v0.7.3-dev3 fixes ordinary bot market-account timing, gives bots a primary-weapon fallback, counts kills on normal fake-client opponents and runs automatic reward AI for normal quota bots.
 A successful compile is not proof of correct gameplay. Do not label v0.7.3 live-tested until the native buy menu, team resupply, M1 War Machine, sentry service/animation and Engineer dispenser have been exercised in the Windows x64 CS:S listen server.
