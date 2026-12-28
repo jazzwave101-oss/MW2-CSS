@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.5-dev6"
+#define PLUGIN_VERSION "0.7.6-dev7"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -181,7 +181,10 @@ enum ReinforcementKind
     Reinforce_GSG9_MP5,
     Reinforce_SAS_Shotgun,
     Reinforce_EliteCrew_M249,
-    Reinforce_Arctic_AWP
+    Reinforce_Arctic_AWP,
+    Reinforce_GIGN_Shield,
+    Reinforce_Combine_SMG,
+    Reinforce_Combine_Shotgun
 };
 
 enum ManagedHL2NPCType
@@ -199,7 +202,8 @@ enum AirAttackType
     AirAttack_BomberGrenades,
     AirAttack_IncendiaryBombs,
     AirAttack_MixedAssault,
-    AirAttack_Suppressive
+    AirAttack_Suppressive,
+    AirAttack_Loitering
 };
 
 ConVar g_cvEnabled;
@@ -234,6 +238,8 @@ ConVar g_cvSentryModel;
 ConVar g_cvTurretModel;
 ConVar g_cvChopperModel;
 ConVar g_cvGunshipModel;
+ConVar g_cvDropshipModel;
+ConVar g_cvBarrelModel;
 ConVar g_cvRocketModel;
 ConVar g_cvGrenadeModel;
 ConVar g_cvAPCHealth;
@@ -296,9 +302,14 @@ float g_fSpeedBuffUntil[MAXPLAYERS + 1];
 float g_fNextMedicAura[MAXPLAYERS + 1];
 float g_fVSATActiveUntil[4];
 float g_fVSATSpottedUntil[4][MAXPLAYERS + 1];
+float g_fNextVSATVisualTick;
+int g_iVSATGlowSprite = -1;
 int g_iRadarSpotOffset = -1;
 bool g_bRadarManagerHooked;
 float g_fScoutRageUntil[MAXPLAYERS + 1];
+float g_fInvisibilityUntil[MAXPLAYERS + 1];
+bool g_bScoutDoubleJumpUsed[MAXPLAYERS + 1];
+bool g_bScoutJumpHeld[MAXPLAYERS + 1];
 float g_vRecentTeamSpawn[4][3];
 bool g_bRecentTeamSpawnValid[4];
 char g_sLastWeapon[MAXPLAYERS + 1][32];
@@ -325,6 +336,8 @@ int g_iDispenserModelIndex = 0;
 int g_iChopperModelIndex = 0;
 bool g_bTF2SentryModelActive;
 int g_iGunshipModelIndex = 0;
+int g_iDropshipModelIndex = 0;
+int g_iBarrelModelIndex = 0;
 int g_iRocketModelIndex = 0;
 int g_iGrenadeModelIndex = 0;
 char g_sAPCModel[PLATFORM_MAX_PATH];
@@ -333,6 +346,8 @@ char g_sTurretModel[PLATFORM_MAX_PATH];
 char g_sDispenserModel[PLATFORM_MAX_PATH];
 char g_sChopperModel[PLATFORM_MAX_PATH];
 char g_sGunshipModel[PLATFORM_MAX_PATH];
+char g_sDropshipModel[PLATFORM_MAX_PATH];
+char g_sBarrelModel[PLATFORM_MAX_PATH];
 char g_sRocketModel[PLATFORM_MAX_PATH];
 char g_sGrenadeModel[PLATFORM_MAX_PATH];
 
@@ -353,6 +368,8 @@ float g_fManagedAssetRadius[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetAttackInterval[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAssetAttackStarted[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAssetIncendiary[MW2_MAX_ASSET_ENTS];
+bool g_bManagedAPCDropping[MW2_MAX_ASSET_ENTS];
+float g_vManagedAPCLanding[MW2_MAX_ASSET_ENTS][3];
 float g_vManagedAssetTarget[MW2_MAX_ASSET_ENTS][3];
 float g_vManagedAssetHomeTarget[MW2_MAX_ASSET_ENTS][3];
 float g_vManagedAssetVelocity[MW2_MAX_ASSET_ENTS][3];
@@ -374,6 +391,11 @@ int g_iManagedAssetSentryAnimation[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAssetSentryRocketPayload[MW2_MAX_ASSET_ENTS];
 Handle g_hManagedAssetTimer;
 bool g_bPendingSupportAPCTarget[MAXPLAYERS + 1];
+int g_iPendingSupportAction[MAXPLAYERS + 1];
+float g_vPendingReinforcementDropPoint[3];
+bool g_bPendingReinforcementAirDrop;
+bool g_bManagedBotAirDropping[MAXPLAYERS + 1];
+float g_vManagedBotDropPoint[MAXPLAYERS + 1][3];
 
 // Persistent ground zones created by Medical Field and incendiary abilities.
 bool g_bManagedZoneActive[MAX_ACTIVE_ZONES];
@@ -463,8 +485,8 @@ public void OnPluginStart()
     g_cvTargetRange = CreateConVar("sm_cssmw2_target_range", "2200.0", "Maximum crosshair deployment distance on non-bomb maps.", FCVAR_NONE, true, 128.0, true, MAX_STRIKE_RANGE);
     g_cvScoutSpeed = CreateConVar("sm_cssmw2_scout_speed", "1.30", "SMG Scout movement multiplier while holding an SMG.", FCVAR_NONE, true, 1.0, true, 1.6);
     g_cvLoadoutDelay = CreateConVar("sm_cssmw2_loadout_delay", "1.00", "Seconds to wait after player_spawn before role and doctrine state are applied.", FCVAR_NONE, true, 0.1, true, 3.0);
-    g_cvHeavyBlastRadius = CreateConVar("sm_cssmw2_heavy_blast_radius", "112.0", "Fat Scout explosive shotgun blast radius.", FCVAR_NONE, true, 16.0, true, 500.0);
-    g_cvHeavyBlastDamage = CreateConVar("sm_cssmw2_heavy_blast_damage", "22.0", "Fat Scout explosive shotgun splash damage.", FCVAR_NONE, true, 1.0, true, 150.0);
+    g_cvHeavyBlastRadius = CreateConVar("sm_cssmw2_heavy_blast_radius", "150.0", "Guerilla Support explosive-shell blast radius.", FCVAR_NONE, true, 16.0, true, 500.0);
+    g_cvHeavyBlastDamage = CreateConVar("sm_cssmw2_heavy_blast_damage", "36.0", "Guerilla Support explosive-shell splash damage.", FCVAR_NONE, true, 1.0, true, 150.0);
     g_cvTrolldierGrenades = CreateConVar("sm_cssmw2_trolldier_he_grenades", "4", "HE grenades granted per Trolldier life.", FCVAR_NONE, true, 1.0, true, 8.0);
     g_cvReinforcementsEnabled = CreateConVar("sm_cssmw2_reinforcements_enabled", "1", "Enable native CS:S bot reinforcement call-ins.", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvReinforcementMaxActive = CreateConVar("sm_cssmw2_reinforcement_max_active", "6", "Maximum simultaneously managed reinforcement bots across both teams.", FCVAR_NONE, true, 1.0, true, 16.0);
@@ -477,12 +499,12 @@ public void OnPluginStart()
     g_cvHL2NPCMaxActive = CreateConVar("sm_cssmw2_hl2npc_max_active", "24", "Maximum simultaneously managed HL2 NPCs (15 zombies + one Antlion Guard by default).", FCVAR_NONE, true, 1.0, true, 64.0);
     g_cvHL2NPCLifetime = CreateConVar("sm_cssmw2_hl2npc_lifetime", "180.0", "HL2 NPC lifetime in seconds; 0 means no timed expiry. NPCs persist across round transitions.", FCVAR_NONE, true, 0.0, true, 900.0);
     g_cvHL2NPCZombieHealth = CreateConVar("sm_cssmw2_hl2npc_zombie_health", "300", "Classic HL2 zombie health; 300 = six times the standard 50 HP.", FCVAR_NONE, true, 50.0, true, 2000.0);
-    g_cvHL2NPCAntlionHealth = CreateConVar("sm_cssmw2_hl2npc_antlionguard_health", "300", "Antlion Guard health (HL2 default is 500).", FCVAR_NONE, true, 100.0, true, 5000.0);
+    g_cvHL2NPCAntlionHealth = CreateConVar("sm_cssmw2_hl2npc_antlionguard_health", "1000", "Phoenix Antlion Guard health; requires the optional Linux NPC extension.", FCVAR_NONE, true, 100.0, true, 5000.0);
     g_cvSkinAutoAssign = CreateConVar("sm_cssmw2_skin_auto_assign", "1", "Assign doctrine roles from the player's selected CS:S player model.", FCVAR_NONE, true, 0.0, true, 1.0);
-    g_cvSkinRoleMap[0] = CreateConVar("sm_cssmw2_skin_ct_gign_role", "1", "Role for CT GIGN skin: 1 Soldier, 2 Pyro, 3 Sniper, 4 Medic.", FCVAR_NONE, true, 1.0, true, 4.0);
+    g_cvSkinRoleMap[0] = CreateConVar("sm_cssmw2_skin_ct_gign_role", "4", "Role for CT GIGN skin: 1 SEAL, 2 Pyro, 3 SAS, 4 GIGN.", FCVAR_NONE, true, 1.0, true, 4.0);
     g_cvSkinRoleMap[1] = CreateConVar("sm_cssmw2_skin_ct_gsg9_role", "2", "Role for CT GSG9 skin: 1 Soldier, 2 Pyro, 3 Sniper, 4 Medic.", FCVAR_NONE, true, 1.0, true, 4.0);
     g_cvSkinRoleMap[2] = CreateConVar("sm_cssmw2_skin_ct_sas_role", "3", "Role for CT SAS skin: 1 Soldier, 2 Pyro, 3 Sniper, 4 Medic.", FCVAR_NONE, true, 1.0, true, 4.0);
-    g_cvSkinRoleMap[3] = CreateConVar("sm_cssmw2_skin_ct_urban_role", "4", "Role for CT Urban skin: 1 Soldier, 2 Pyro, 3 Sniper, 4 Medic.", FCVAR_NONE, true, 1.0, true, 4.0);
+    g_cvSkinRoleMap[3] = CreateConVar("sm_cssmw2_skin_ct_urban_role", "1", "Role for CT Urban/SEAL skin: 1 SEAL, 2 Pyro, 3 SAS, 4 GIGN.", FCVAR_NONE, true, 1.0, true, 4.0);
     g_cvSkinRoleMap[4] = CreateConVar("sm_cssmw2_skin_t_arctic_role", "5", "Role for T Arctic skin: 5 Heavy, 6 Demoman, 7 Engineer, 8 Scout.", FCVAR_NONE, true, 5.0, true, 8.0);
     g_cvSkinRoleMap[5] = CreateConVar("sm_cssmw2_skin_t_guerilla_role", "6", "Role for T Guerilla skin: 5 Heavy, 6 Demoman, 7 Engineer, 8 Scout.", FCVAR_NONE, true, 5.0, true, 8.0);
     g_cvSkinRoleMap[6] = CreateConVar("sm_cssmw2_skin_t_leet_role", "7", "Role for T Leet skin: 5 Heavy, 6 Demoman, 7 Engineer, 8 Scout.", FCVAR_NONE, true, 5.0, true, 8.0);
@@ -492,6 +514,8 @@ public void OnPluginStart()
     g_cvTurretModel = CreateConVar("sm_cssmw2_model_turret", "models/combine_turrets/floor_turret.mdl", "Basic Engineer field turret; install the HL2 floor turret model under cstrike/models/combine_turrets.");
     g_cvChopperModel = CreateConVar("sm_cssmw2_model_chopper", "models/combine_helicopter.mdl", "HL2 Combine Helicopter model path; copy HL2 assets into cstrike/models.");
     g_cvGunshipModel = CreateConVar("sm_cssmw2_model_gunship", "models/gunship.mdl", "HL2 Combine Gunship model path; copy HL2 assets into cstrike/models.");
+    g_cvDropshipModel = CreateConVar("sm_cssmw2_model_dropship", "models/combine_dropship.mdl", "Optional HL2 Combine Dropship visual; install model and companion files in CS:S.");
+    g_cvBarrelModel = CreateConVar("sm_cssmw2_model_explosive_barrel", "models/props_c17/oildrum001_explosive.mdl", "Optional HL2 explosive barrel visual for the Guerilla Support drop.");
     g_cvRocketModel = CreateConVar("sm_cssmw2_model_rocket", "models/weapons/w_missile.mdl", "HL2 RPG missile world model path; may be replaced with a compatible TF2 projectile model.");
     g_cvGrenadeModel = CreateConVar("sm_cssmw2_model_grenade", "models/w_hegrenade.mdl", "CS:S HE grenade world model path for scripted payloads.");
     g_cvAPCHealth = CreateConVar("sm_cssmw2_apc_health", "10000.0", "APC hit points; the convoy is a heavily armored objective.", FCVAR_NONE, true, 100.0, true, 50000.0);
@@ -564,6 +588,7 @@ public void OnPluginStart()
     HookEvent("round_start", Event_RoundStart, EventHookMode_Post);
 
     CreateTimer(0.25, Timer_SupportEffects, _, TIMER_REPEAT);
+    CreateTimer(0.20, Timer_VSATVisuals, _, TIMER_REPEAT);
     g_hReinforcementManagerTimer = CreateTimer(0.25, Timer_ReinforcementManager, _, TIMER_REPEAT);
     g_hManagedAssetTimer = CreateTimer(AIR_ASSET_INTERVAL, Timer_ManagedAssets, _, TIMER_REPEAT);
     g_hManagedZoneTimer = CreateTimer(1.0, Timer_ManagedZones, _, TIMER_REPEAT);
@@ -628,12 +653,13 @@ public void OnMapStart()
     g_iExplosionSprite = PrecacheModel("sprites/zerogxplode.spr", true);
     g_iSmokeSprite = PrecacheModel("sprites/steam1.vmt", true);
     g_iAPCTracerSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
+    g_iVSATGlowSprite = PrecacheModel("sprites/glow01.vmt", true);
     PrecacheMW2Models();
     LoadModelMaterialDownloadManifest();
     CreateTimer(0.25, Timer_ScanMapTargets, _, TIMER_FLAG_NO_MAPCHANGE);
+    // VSAT is now delivered as team-only, first-person glow markers rather than radar spotting.
     g_bRadarManagerHooked = false;
-    if (g_iRadarSpotOffset >= 0)
-        CreateTimer(0.25, Timer_HookRadarManager, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+    g_fNextVSATVisualTick = 0.0;
 }
 
 public void OnMapEnd()
@@ -3314,6 +3340,8 @@ void PrecacheMW2Models()
     g_cvDispenserModel.GetString(g_sDispenserModel, sizeof(g_sDispenserModel));
     g_cvChopperModel.GetString(g_sChopperModel, sizeof(g_sChopperModel));
     g_cvGunshipModel.GetString(g_sGunshipModel, sizeof(g_sGunshipModel));
+    g_cvDropshipModel.GetString(g_sDropshipModel, sizeof(g_sDropshipModel));
+    g_cvBarrelModel.GetString(g_sBarrelModel, sizeof(g_sBarrelModel));
     g_cvRocketModel.GetString(g_sRocketModel, sizeof(g_sRocketModel));
     g_cvGrenadeModel.GetString(g_sGrenadeModel, sizeof(g_sGrenadeModel));
 
@@ -3352,6 +3380,8 @@ void PrecacheMW2Models()
     g_iDispenserModelIndex = PrecacheMW2ModelPath(g_sDispenserModel, "TF2 Engineer dispenser");
     g_iChopperModelIndex = PrecacheMW2ModelPath(g_sChopperModel, "Combine Helicopter");
     g_iGunshipModelIndex = PrecacheMW2ModelPath(g_sGunshipModel, "Combine Gunship");
+    g_iDropshipModelIndex = PrecacheMW2ModelPath(g_sDropshipModel, "Combine Dropship");
+    g_iBarrelModelIndex = PrecacheMW2ModelPath(g_sBarrelModel, "HL2 explosive barrel");
     g_iRocketModelIndex = PrecacheMW2ModelPath(g_sRocketModel, "HL2 RPG missile");
     g_iGrenadeModelIndex = PrecacheMW2ModelPath(g_sGrenadeModel, "HL2 grenade");
     // The stock CS:S grenade world model is a recognizable fallback for missing HL2 missile/grenade assets.
@@ -3383,6 +3413,11 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
         return -1;
 
     DispatchKeyValue(entity, "model", modelPath);
+    char originText[96], angleText[96];
+    Format(originText, sizeof(originText), "%.1f %.1f %.1f", origin[0], origin[1], origin[2]);
+    Format(angleText, sizeof(angleText), "%.1f %.1f %.1f", angles[0], angles[1], angles[2]);
+    DispatchKeyValue(entity, "origin", originText);
+    DispatchKeyValue(entity, "angles", angleText);
     if (type == Asset_Sentry && StrEqual(modelPath, "models/buildables/sentry3.mdl", false))
         DispatchKeyValue(entity, "DefaultAnim", "idle_off");
     DispatchKeyValue(entity, "solid", "2"); // SOLID_BBOX: bullet hit registration uses StudioModel bounds; no .phy required
@@ -3445,6 +3480,9 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
         g_iManagedAssetSentrySweepDirection[entity] = 1;
         g_fManagedAssetHuntUntil[entity] = 0.0;
         g_fManagedAssetStuckSince[entity] = 0.0;
+        g_bManagedAPCDropping[entity] = false;
+        for (int axis = 0; axis < 3; axis++)
+            g_vManagedAPCLanding[entity][axis] = origin[axis];
         g_bManagedAssetAttackStarted[entity] = false;
         g_bManagedAssetIncendiary[entity] = false;
         g_iManagedAssetAttackMode[entity] = AirAttack_None;
@@ -3598,6 +3636,7 @@ void RemoveManagedAsset(int entity)
     g_iManagedAssetType[entity] = Asset_None;
     g_fManagedAssetHuntUntil[entity] = 0.0;
     g_fManagedAssetNextTargetScan[entity] = 0.0;
+    g_bManagedAPCDropping[entity] = false;
     g_iManagedAssetSentryLevel[entity] = 0;
     g_iManagedAssetSentryTarget[entity] = 0;
     g_bManagedAssetTF2SentryVisual[entity] = false;
@@ -3696,11 +3735,12 @@ bool FindOpenAPCSpawn(int team, float spawn[3], float spawnAngles[3])
             bool groundFound = floorTrace != INVALID_HANDLE && TR_DidHit(floorTrace);
             if (groundFound)
             {
-                float hit[3]; TR_GetEndPosition(hit, floorTrace); candidate[2] = hit[2] + 10.0;
+                float hit[3]; TR_GetEndPosition(hit, floorTrace); candidate[2] = hit[2] + 5.0;
             }
             if (floorTrace != INVALID_HANDLE) delete floorTrace;
             if (!groundFound) continue;
-            float mins[3] = {-58.0, -42.0, 4.0}, maxs[3] = {58.0, 42.0, 76.0};
+            // The visual remains full size; this deliberately compact hull is only for route clearance.
+            float mins[3] = {-34.0, -26.0, 0.0}, maxs[3] = {34.0, 26.0, 52.0};
             Handle atPoint = TR_TraceHullFilterEx(candidate, candidate, mins, maxs, MASK_SOLID, TraceFilter_APCPath, -1);
             bool clear = atPoint != INVALID_HANDLE && !TR_DidHit(atPoint) && !TR_StartSolid(atPoint);
             if (atPoint != INVALID_HANDLE) delete atPoint;
@@ -3745,8 +3785,14 @@ bool StartAPCConvoy(int owner, const float target[3], bool supportCall)
         PrintToChat(owner, "\x04[MW2]\x01 No clear APC deployment area found near team spawn; call-in returned.");
         return false;
     }
+    // Stage the vehicle above a known clear landing point. It descends under script control,
+    // then starts its ground route; this avoids a prop being initialized inside the floor.
+    float airSpawn[3];
+    airSpawn[0] = spawn[0];
+    airSpawn[1] = spawn[1];
+    airSpawn[2] = spawn[2] + 720.0;
     int apc = CreateManagedModelAsset(g_sAPCModel, Asset_APC, GetClientUserId(owner), GetClientTeam(owner),
-        spawn, angles, g_cvAPCHealth.FloatValue, g_cvAPCLifetime.FloatValue);
+        airSpawn, angles, g_cvAPCHealth.FloatValue, g_cvAPCLifetime.FloatValue);
     if (apc <= MaxClients || apc >= MW2_MAX_ASSET_ENTS || !IsValidEntity(apc))
     {
         PrintToChat(owner, "\x04[MW2]\x01 APC creation failed. Check model collision data and server console errors.");
@@ -3754,10 +3800,13 @@ bool StartAPCConvoy(int owner, const float target[3], bool supportCall)
     }
     if (HasEntProp(apc, Prop_Send, "m_flModelScale"))
         SetEntPropFloat(apc, Prop_Send, "m_flModelScale", 0.85);
-    float apcMins[3] = {-58.0, -42.0, 4.0};
-    float apcMaxs[3] = {58.0, 42.0, 76.0};
+    float apcMins[3] = {-34.0, -26.0, 0.0};
+    float apcMaxs[3] = {34.0, 26.0, 52.0};
     if (HasEntProp(apc, Prop_Data, "m_vecMins")) SetEntPropVector(apc, Prop_Data, "m_vecMins", apcMins);
     if (HasEntProp(apc, Prop_Data, "m_vecMaxs")) SetEntPropVector(apc, Prop_Data, "m_vecMaxs", apcMaxs);
+    g_bManagedAPCDropping[apc] = true;
+    for (int axis = 0; axis < 3; axis++)
+        g_vManagedAPCLanding[apc][axis] = spawn[axis];
     for (int axis = 0; axis < 3; axis++)
     {
         g_vManagedAssetTarget[apc][axis] = target[axis];
@@ -3782,8 +3831,8 @@ public bool TraceFilter_APCPath(int entity, int contentsMask, any data)
 bool APCStepIsClear(int entity, const float start[3], const float finish[3])
 {
     // Full approximate APC chassis clearance envelope.
-    float mins[3] = {-58.0, -42.0, 4.0};
-    float maxs[3] = {58.0, 42.0, 76.0};
+    float mins[3] = {-34.0, -26.0, 0.0};
+    float maxs[3] = {34.0, 26.0, 52.0};
     Handle trace = TR_TraceHullFilterEx(start, finish, mins, maxs, MASK_SOLID, TraceFilter_APCPath, entity);
     if (trace == INVALID_HANDLE)
         return false;
@@ -3922,6 +3971,25 @@ void TickAPC(int entity, float now)
 {
     float origin[3];
     GetEntPropVector(entity, Prop_Data, "m_vecOrigin", origin);
+    if (g_bManagedAPCDropping[entity])
+    {
+        float landing[3];
+        for (int axis = 0; axis < 3; axis++)
+            landing[axis] = g_vManagedAPCLanding[entity][axis];
+        float stepDown = 950.0 * APC_MOVE_INTERVAL;
+        if (origin[2] - landing[2] > stepDown)
+        {
+            origin[2] -= stepDown;
+            TeleportEntity(entity, origin, NULL_VECTOR, NULL_VECTOR);
+            return;
+        }
+        origin[2] = landing[2];
+        TeleportEntity(entity, origin, NULL_VECTOR, NULL_VECTOR);
+        g_bManagedAPCDropping[entity] = false;
+        g_fManagedAssetStuckSince[entity] = 0.0;
+        PrintToChatAll("\x04[MW2]\x03 An APC has landed and is joining the fight!");
+        return;
+    }
     UpdateAPCSkeletonPursuit(entity, origin, now);
     if (now >= g_fManagedAssetNextAttack[entity])
         FireAPCTurret(entity, origin, now);
