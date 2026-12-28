@@ -4918,7 +4918,10 @@ bool StartHelicopterSupport(int owner, const float target[3])
     start[0] = ground[0] + Cosine(phase) * 560.0;
     start[1] = ground[1] + Sine(phase) * 560.0;
     start[2] = ground[2] + g_cvAircraftAltitude.FloatValue;
-    float tangent[3] = {-Sine(phase), Cosine(phase), 0.0};
+    float tangent[3];
+    tangent[0] = -Sine(phase);
+    tangent[1] = Cosine(phase);
+    tangent[2] = 0.0;
     GetVectorAngles(tangent, angles);
     int helicopter = CreateManagedModelAsset(g_sChopperModel, Asset_Chopper, GetClientUserId(owner),
         GetClientTeam(owner), start, angles, g_cvAircraftHealth.FloatValue, 92.0);
