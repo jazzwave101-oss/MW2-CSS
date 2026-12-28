@@ -24,7 +24,7 @@ See [v0.7.0 gameplay notes](docs/V0.7.0_GAMEPLAY.md) and [the development change
 
 - **Gameplay plugin:** SourcePawn owns menus, role/doctrine progression, market purchases, bot decision logic, reinforcement scheduling and scripted vehicles/air attacks.
 - **Native Monster extension:** separate optional C++ workstream based on `npcs-in-css`. The current Windows x64 probe is only an extension-loader/ABI test, not a completed NPC port.
-- **TF2 assets and behavior:** planned as a separate compatibility layer. No Valve-owned TF2 assets are committed here. See [TF2 asset porting notes](docs/TF2_ASSET_PORTING.md).
+- **TF2 assets and behavior:** the v0.7 branch now has an initial Skeleton-inspired target-acquisition/steering adapter for the APC and bombers. It is a SourcePawn recreation, not TF2's native entity or AI code. TF2 models/materials are still not bundled. See [TF2 asset porting notes](docs/TF2_ASSET_PORTING.md).
 
 ## Key documentation
 
