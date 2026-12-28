@@ -52,4 +52,4 @@ The supplied model RAR contains sentry3/dispenser model files and companions. Th
 
 ## Validation
 
-- Run #39 passed for dev1 with SourceMod 1.13.0-git7481: 0 errors, 229 warnings. The dev2 follow-up requires a fresh CI build. Windows x64 CS:S listen-server runtime tests are still pending.
+- Run #39 passed for dev1 with SourceMod 1.13.0-git7481: 0 errors, 229 warnings. Run #43 compiled the dev2 follow-up with 0 errors and 230 warnings. Windows x64 CS:S listen-server runtime tests are still pending.
