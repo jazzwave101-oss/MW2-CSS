@@ -1128,7 +1128,7 @@ void GetSupportTierDescription(int role, int tier, char[] buffer, int maxlen)
         {
             case 1: strcopy(buffer, maxlen, "All sniper rifles and assault rifles deal 18% additional damage; earn $1000 for each enemy kill.");
             case 2: strcopy(buffer, maxlen, "Raises the bonus to 30% for all rifles; earn an additional $1500 at each round start.");
-            case 3: strcopy(buffer, maxlen, "Hits with any weapon mark the target for your team for 10 seconds.");
+            case 3: strcopy(buffer, maxlen, "Hits with any weapon mark the target for your team for 4 seconds.");
             case 4: strcopy(buffer, maxlen, "Call a helicopter to patrol and provide area fire for 90 seconds; 180-second cooldown.");
         }
     }
@@ -1166,7 +1166,7 @@ void GetSupportTierDescription(int role, int tier, char[] buffer, int maxlen)
     {
         switch (tier)
         {
-            case 1: strcopy(buffer, maxlen, "Spawns with full armor.");
+            case 1: strcopy(buffer, maxlen, "Spawns with full armor and unlocks a free Sentry Beacon deployment in !perks (45-second cooldown).");
             case 2: strcopy(buffer, maxlen, "Restores +25 HP on spawn, up to the 150 HP cap.");
             case 3: strcopy(buffer, maxlen, "Select this tier in !perks to resupply all living teammates with primary/secondary reserve ammo, armor and HE/flash grenades (45s cooldown).");
             case 4: strcopy(buffer, maxlen, "Call an APC from your spawn room to guard a bombsite or your crosshair target; it fires small-caliber rounds and can be destroyed by enemy bullets.");
@@ -3050,10 +3050,18 @@ public Action OnTraceAttack(int victim, int &attacker, int &inflictor, float &da
         return Plugin_Continue;
 
     if (g_iDoctrine[victim] == Doctrine_Support
-        && ((GetClientRole(victim) == Role_Demoman && GetSupportTierForCredits(g_iWarCredits[victim][Role_Demoman]) >= 3)
-            || (GetClientRole(victim) == Role_Scout && GetSupportTierForCredits(g_iWarCredits[victim][Role_Scout]) >= 3)))
+        && GetClientRole(victim) == Role_Demoman
+        && GetSupportTierForCredits(g_iWarCredits[victim][Role_Demoman]) >= 3)
     {
-        // Guerilla Juggernaut and Phoenix headshot protection negate the headshot multiplier.
+        // Reduce the pre-multiplied headshot hit so its final damage is body-shot level.
+        damage *= 0.25;
+        return Plugin_Changed;
+    }
+    if (g_iDoctrine[victim] == Doctrine_Support
+        && GetClientRole(victim) == Role_Scout
+        && GetSupportTierForCredits(g_iWarCredits[victim][Role_Scout]) >= 3)
+    {
+        // Phoenix tier 3 is full headshot immunity.
         damage = 0.0;
         return Plugin_Changed;
     }
@@ -3307,7 +3315,9 @@ bool IsRifleWeapon(const char[] weapon)
         || StrEqual(weapon, "weapon_famas", false) || StrEqual(weapon, "famas", false)
         || StrEqual(weapon, "weapon_galil", false) || StrEqual(weapon, "galil", false)
         || StrEqual(weapon, "weapon_g3sg1", false) || StrEqual(weapon, "g3sg1", false)
-        || StrEqual(weapon, "weapon_sg550", false) || StrEqual(weapon, "sg550", false);
+        || StrEqual(weapon, "weapon_sg550", false) || StrEqual(weapon, "sg550", false)
+        || StrEqual(weapon, "weapon_awp", false) || StrEqual(weapon, "awp", false)
+        || StrEqual(weapon, "weapon_scout", false) || StrEqual(weapon, "scout", false);
 }
 
 void PrintToChatTeam(int sender, const char[] message, any ...)
@@ -4819,13 +4829,13 @@ bool StartAlienInvasion(int owner, const float target[3])
 
     float ground[3];
     SnapStrikePointToGround(target, ground);
-    StartDropshipFlyby(owner, ground);
     for (int axis = 0; axis < 3; axis++)
         g_vPendingReinforcementDropPoint[axis] = ground[axis];
 
     if (!StartManagedReinforcementCall(owner, Role_Heavy, -1, 4, Reinforce_Combine_SMG, true))
         return false;
 
+    StartDropshipFlyby(owner, ground);
     g_fSupportCooldown[owner] = GetGameTime() + 180.0;
     PrintToChatAll("\x04[MW2]\x03 %N\x01 has called in an ALIEN INVASION! Four Combine troops are dropping into the area.", owner);
     return true;
@@ -6276,6 +6286,8 @@ void MarkVSATContact(int spotter, int target, float duration)
     if (!IsValidClient(spotter) || !IsValidClient(target, true)
         || GetClientTeam(spotter) == GetClientTeam(target))
         return;
+    // Recon tagging, spotter marks and team VSAT all share the four-second contact lifetime.
+    duration = 4.0;
     int team = GetClientTeam(spotter);
     float expires = GetGameTime() + duration;
     if (expires > g_fVSATSpottedUntil[team][target])
