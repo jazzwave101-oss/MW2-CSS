@@ -16,7 +16,7 @@ The current development branch is `feature/v0.7.3-native-buy-team-ammo-engineer-
 - **Engineer dispenser:** the Engineer can deploy a TF2 Level 3 dispenser from the shared `!ks` menu. It heals, restores armor and supplies reserve ammo to nearby teammates.
 - **No keybind setup:** `!help` now lists the actual in-game controls and menu actions. It no longer recommends F-key or mouse-side-button binds.
 
-The v0.7.3-dev2 SourcePawn changes remove the plugin's calls to the unresolved CSTRIKE translated-alias native, preserve the team starter pistol, remove free role-spawn armor/defuser grants, and restrict paid team ammo to Engineers. A fresh CI build and live listen-server verification are still pending. See `CHANGELOG_v0.7.3-dev.md` and `docs/USER_TESTING_AND_ASSETS.md`.
+The v0.7.3-dev2 SourcePawn changes remove the plugin's calls to the unresolved CSTRIKE translated-alias native, preserve the team starter pistol, remove free role-spawn armor/defuser grants, and restrict paid team ammo to Engineers. GitHub Actions run #43 compiled these changes with SourceMod 1.13.0-git7481: 0 errors, 230 warnings. Live listen-server verification is still pending. See `CHANGELOG_v0.7.3-dev.md` and `docs/USER_TESTING_AND_ASSETS.md`.
 
 ## v0.7.2 foundation
 
