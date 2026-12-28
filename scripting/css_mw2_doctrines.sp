@@ -303,7 +303,10 @@ float g_fManagedAssetAttackInterval[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAssetAttackStarted[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAssetIncendiary[MW2_MAX_ASSET_ENTS];
 float g_vManagedAssetTarget[MW2_MAX_ASSET_ENTS][3];
+float g_vManagedAssetHomeTarget[MW2_MAX_ASSET_ENTS][3];
 float g_vManagedAssetVelocity[MW2_MAX_ASSET_ENTS][3];
+float g_fManagedAssetNextTargetScan[MW2_MAX_ASSET_ENTS];
+float g_fManagedAssetHuntUntil[MW2_MAX_ASSET_ENTS];
 Handle g_hManagedAssetTimer;
 bool g_bPendingSupportAPCTarget[MAXPLAYERS + 1];
 
@@ -3101,6 +3104,8 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
         g_fManagedAssetExpires[entity] = GetGameTime() + lifetime;
         g_fManagedAssetNextThink[entity] = GetGameTime();
         g_fManagedAssetNextAttack[entity] = GetGameTime() + 0.8;
+        g_fManagedAssetNextTargetScan[entity] = GetGameTime();
+        g_fManagedAssetHuntUntil[entity] = 0.0;
         g_fManagedAssetStuckSince[entity] = 0.0;
         g_bManagedAssetAttackStarted[entity] = false;
         g_bManagedAssetIncendiary[entity] = false;
@@ -3112,6 +3117,7 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
         for (int axis = 0; axis < 3; axis++)
         {
             g_vManagedAssetTarget[entity][axis] = origin[axis];
+            g_vManagedAssetHomeTarget[entity][axis] = origin[axis];
             g_vManagedAssetVelocity[entity][axis] = 0.0;
         }
     }
@@ -3179,6 +3185,8 @@ void RemoveManagedAsset(int entity)
         return;
     g_bManagedAsset[entity] = false;
     g_iManagedAssetType[entity] = Asset_None;
+    g_fManagedAssetHuntUntil[entity] = 0.0;
+    g_fManagedAssetNextTargetScan[entity] = 0.0;
     if (IsValidEntity(entity))
         RemoveEntity(entity);
 }
@@ -3290,7 +3298,11 @@ bool StartAPCConvoy(int owner, const float target[3], bool supportCall)
     if (HasEntProp(apc, Prop_Send, "m_flModelScale"))
         SetEntPropFloat(apc, Prop_Send, "m_flModelScale", 0.70);
     for (int axis = 0; axis < 3; axis++)
+    {
         g_vManagedAssetTarget[apc][axis] = target[axis];
+        g_vManagedAssetHomeTarget[apc][axis] = target[axis];
+    }
+    g_fManagedAssetNextTargetScan[apc] = GetGameTime() + 0.5;
     g_fManagedAssetStuckSince[apc] = 0.0;
     g_fManagedAssetNextThink[apc] = GetGameTime();
     PrintToChatAll("\x04[MW2]\x03 %N\x01 deployed an APC convoy. It is moving from team spawn to the marked defensive position!", owner);
@@ -3319,10 +3331,135 @@ bool APCStepIsClear(int entity, const float start[3], const float finish[3])
     return clear;
 }
 
+// Skeleton-inspired behavior adapter. This does not instantiate TF2's
+// native Skeleton entity; it recreates the useful target-acquisition behavior
+// for the CS:S APC and aircraft controllers using native player positions.
+bool FindNearestVehicleEnemy(int team, const float origin[3], float radius, float point[3])
+{
+    int best = 0;
+    float bestDistance = radius;
+    for (int enemy = 1; enemy <= MaxClients; enemy++)
+    {
+        if (!IsValidClient(enemy, true) || GetClientTeam(enemy) == team)
+            continue;
+
+        float enemyOrigin[3];
+        GetClientAbsOrigin(enemy, enemyOrigin);
+        float distance = GetVectorDistance(origin, enemyOrigin);
+        if (distance < bestDistance)
+        {
+            bestDistance = distance;
+            best = enemy;
+            for (int axis = 0; axis < 3; axis++)
+                point[axis] = enemyOrigin[axis];
+        }
+    }
+    return best > 0;
+}
+
+bool FindVehicleEnemyCluster(int team, const float anchor[3], float radius, float point[3])
+{
+    float sum[3] = {0.0, 0.0, 0.0};
+    int count = 0;
+    for (int enemy = 1; enemy <= MaxClients; enemy++)
+    {
+        if (!IsValidClient(enemy, true) || GetClientTeam(enemy) == team)
+            continue;
+
+        float enemyOrigin[3];
+        GetClientAbsOrigin(enemy, enemyOrigin);
+        if (GetVectorDistance(anchor, enemyOrigin) > radius)
+            continue;
+
+        for (int axis = 0; axis < 3; axis++)
+            sum[axis] += enemyOrigin[axis];
+        count++;
+    }
+
+    if (count <= 0)
+        return false;
+
+    for (int axis = 0; axis < 3; axis++)
+        point[axis] = sum[axis] / float(count);
+    point[2] = anchor[2];
+    return true;
+}
+
+void UpdateAPCSkeletonPursuit(int entity, const float origin[3], float now)
+{
+    if (now < g_fManagedAssetNextTargetScan[entity])
+        return;
+    g_fManagedAssetNextTargetScan[entity] = now + 0.65;
+
+    float enemyPoint[3];
+    if (FindNearestVehicleEnemy(g_iManagedAssetTeam[entity], origin, 620.0, enemyPoint))
+    {
+        for (int axis = 0; axis < 3; axis++)
+            g_vManagedAssetTarget[entity][axis] = enemyPoint[axis];
+        g_fManagedAssetHuntUntil[entity] = now + 2.75;
+        return;
+    }
+
+    if (now >= g_fManagedAssetHuntUntil[entity])
+    {
+        for (int axis = 0; axis < 3; axis++)
+            g_vManagedAssetTarget[entity][axis] = g_vManagedAssetHomeTarget[entity][axis];
+    }
+}
+
+void UpdateBomberSkeletonPursuit(int entity, const float origin[3], float now)
+{
+    if (g_bManagedAssetAttackStarted[entity] || now < g_fManagedAssetNextTargetScan[entity])
+        return;
+    g_fManagedAssetNextTargetScan[entity] = now + 0.55;
+
+    float home[3], cluster[3];
+    for (int axis = 0; axis < 3; axis++)
+        home[axis] = g_vManagedAssetHomeTarget[entity][axis];
+
+    if (FindVehicleEnemyCluster(g_iManagedAssetTeam[entity], home, 950.0, cluster))
+    {
+        // Smoothly bias the strike point toward the live enemy cluster rather
+        // than snapping the bomber to a single moving player's position.
+        for (int axis = 0; axis < 2; axis++)
+            g_vManagedAssetTarget[entity][axis] = home[axis] * 0.55 + cluster[axis] * 0.45;
+        g_vManagedAssetTarget[entity][2] = home[2];
+    }
+    else
+    {
+        for (int axis = 0; axis < 3; axis++)
+            g_vManagedAssetTarget[entity][axis] = home[axis];
+    }
+
+    float desired[3], current[3], steered[3];
+    MakeVectorFromPoints(origin, g_vManagedAssetTarget[entity], desired);
+    desired[2] = 0.0;
+    if (GetVectorLength(desired) < 0.01)
+        return;
+    NormalizeVector(desired, desired);
+
+    for (int axis = 0; axis < 3; axis++)
+        current[axis] = g_vManagedAssetVelocity[entity][axis];
+    current[2] = 0.0;
+    if (GetVectorLength(current) < 0.01)
+        CopyVector(desired, current);
+    else
+        NormalizeVector(current, current);
+
+    for (int axis = 0; axis < 3; axis++)
+        steered[axis] = current[axis] * 0.78 + desired[axis] * 0.22;
+    NormalizeVector(steered, steered);
+    for (int axis = 0; axis < 3; axis++)
+        g_vManagedAssetVelocity[entity][axis] = steered[axis] * 700.0;
+}
+
 void TickAPC(int entity, float now)
 {
     float origin[3];
     GetEntPropVector(entity, Prop_Data, "m_vecOrigin", origin);
+    UpdateAPCSkeletonPursuit(entity, origin, now);
+    if (now >= g_fManagedAssetNextAttack[entity])
+        FireAPCTurret(entity, origin, now);
     float target[3];
     for (int axis = 0; axis < 3; axis++) target[axis] = g_vManagedAssetTarget[entity][axis];
     float delta[3];
@@ -3435,6 +3572,9 @@ void TickAPC(int entity, float now)
                 g_vManagedAssetTarget[entity][0] = origin[0];
                 g_vManagedAssetTarget[entity][1] = origin[1];
                 g_vManagedAssetTarget[entity][2] = origin[2];
+                g_vManagedAssetHomeTarget[entity][0] = origin[0];
+                g_vManagedAssetHomeTarget[entity][1] = origin[1];
+                g_vManagedAssetHomeTarget[entity][2] = origin[2];
                 PrintToChatAll("\x04[MW2]\x01 APC convoy route blocked; vehicle is guarding the nearest reachable position.");
             }
         }
@@ -3444,8 +3584,6 @@ void TickAPC(int entity, float now)
         g_vManagedAssetTarget[entity][0] = origin[0];
         g_vManagedAssetTarget[entity][1] = origin[1];
         g_vManagedAssetTarget[entity][2] = origin[2];
-        if (now >= g_fManagedAssetNextAttack[entity])
-            FireAPCTurret(entity, origin, now);
     }
 }
 
@@ -3558,7 +3696,10 @@ void StartAirAttack(int client, const float target[3], int mode, bool useChopper
         for (int axis = 0; axis < 3; axis++)
         {
             g_vManagedAssetTarget[aircraft][axis] = target[axis];
+            g_vManagedAssetHomeTarget[aircraft][axis] = target[axis];
             g_vManagedAssetVelocity[aircraft][axis] = direction[axis] * 700.0;
+        }
+        g_fManagedAssetNextTargetScan[aircraft] = GetGameTime() + 0.35;
         }
     }
 
@@ -3819,6 +3960,7 @@ void TickAircraft(int entity, float now)
 {
     float origin[3];
     GetEntPropVector(entity, Prop_Data, "m_vecOrigin", origin);
+    UpdateBomberSkeletonPursuit(entity, origin, now);
     float target[3];
     for (int axis = 0; axis < 3; axis++) target[axis] = g_vManagedAssetTarget[entity][axis];
     float horizontalDelta[3];
