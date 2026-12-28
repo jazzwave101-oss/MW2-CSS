@@ -7,9 +7,10 @@
 
 ## Shared team ammo
 
-- Added a whole-team reserve-ammo resupply option to both Conventional and Support versions of the shared `!ks` menu.
-- `!ks ammo` and `!ammo` activate the same service.
-- The activator pays $350 once; reserve ammunition is supplied to every living teammate on their team who has purchased primary/sidearm weapons.
+- Added a whole-team reserve-ammo resupply option to the Engineer's Conventional and Support `!ks` menus only.
+- `!ks ammo` and `!ammo` are Engineer-only entry points; the server helper enforces the role check.
+- The Engineer pays $350 once; reserve ammunition is supplied to every living teammate on their team who has purchased primary/sidearm weapons.
+- The Engineer's existing Support-tier Portable Supply remains a separate 45-second-cooldown team supply ability.
 
 ## Scout War Machine
 
@@ -32,6 +33,13 @@
 - Default deployment: $1,200, 45-second cooldown, 300 HP and 180-second lifetime.
 - Within 320 units, living teammates receive +8 HP, +4 armor and reserve-ammo top-ups each service tick.
 
+## v0.7.3-dev2 follow-up
+
+- Removed all calls to the CSTRIKE `CS_GetTranslatedWeaponAlias` native from the market's lookup path. Weapon classname and legacy buy-alias normalization are now handled locally, avoiding repeated failed-signature calls from our market hooks.
+- The normal CT USP / T Glock starter pistol is preserved and remains usable without market ownership. Buying a replacement sidearm removes the starter pistol.
+- Role selection no longer grants the plugin's assault suit or CT defuse kit; primary weapons and grenades remain purchase-only.
+- The paid whole-team ammo service is restricted to Engineer in both doctrine menus and in its command/helper path.
+
 ## Help and scope
 
 - Replaced keybind suggestions on the first `!help` page with in-game commands and controls.
@@ -44,4 +52,4 @@ The supplied model RAR contains sentry3/dispenser model files and companions. Th
 
 ## Validation
 
-- GitHub Actions run #39 passed with SourceMod 1.13.0-git7481: 0 errors, 229 warnings. It includes the buildable download manifest. Windows x64 CS:S listen-server runtime tests are still pending.
+- Run #39 passed for dev1 with SourceMod 1.13.0-git7481: 0 errors, 229 warnings. The dev2 follow-up requires a fresh CI build. Windows x64 CS:S listen-server runtime tests are still pending.
