@@ -1,0 +1,57 @@
+name: Build Monster Windows x64 probe
+
+on:
+  push:
+    paths:
+      - "extensions/monster-probe/**"
+      - ".github/workflows/build-monster-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-x64:
+    runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: extensions/monster-probe
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify hosted build tools
+        shell: pwsh
+        run: |
+          cmake --version
+          git --version
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          if (-not (Test-Path $vswhere)) { throw 'vswhere.exe was not found.' }
+          $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw 'MSVC x64 build tools were not found.' }
+          Write-Host "Visual Studio toolchain: $vsPath"
+
+      - name: Build extension
+        shell: pwsh
+        run: .\build.ps1
+
+      - name: Verify AMD64 PE machine type
+        shell: pwsh
+        run: |
+          $dll = 'build/package/addons/sourcemod/extensions/x64/monster.ext.dll'
+          if (-not (Test-Path $dll)) { throw "DLL not found: $dll" }
+          $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path $dll))
+          $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
+          $machine = [System.BitConverter]::ToUInt16($bytes, $peOffset + 4)
+          if ($machine -ne 0x8664) { throw ('Expected AMD64 0x8664, got 0x{0:X4}' -f $machine) }
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### AMD64 DLL build passed"
+
+      - name: Upload DLL artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: monster-ext-win64-probe
+          path: extensions/monster-probe/build/package/addons/sourcemod/extensions/x64/monster.ext.dll
+          if-no-files-found: error
+          retention-days: 5
