@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.2-dev1"
+#define PLUGIN_VERSION "0.7.3-dev1"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
