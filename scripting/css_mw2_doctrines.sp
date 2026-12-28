@@ -3438,7 +3438,7 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
         g_bManagedAssetTF2SentryVisual[entity] = (type == Asset_Sentry && StrEqual(modelPath, "models/buildables/sentry3.mdl", false));
         g_bManagedAssetAnimationWarned[entity] = false;
         g_iManagedAssetSentryAnimation[entity] = -1;
-            g_bManagedAssetSentryRocketPayload[entity] = false;
+        g_bManagedAssetSentryRocketPayload[entity] = false;
         g_fManagedAssetSentryBaseYaw[entity] = angles[1];
         g_fManagedAssetSentryYaw[entity] = angles[1];
         g_fManagedAssetSentryPitch[entity] = 0.0;
@@ -4328,11 +4328,6 @@ void TickLevel3Sentry(int entity, float now)
         }
         g_fManagedAssetNextAttack[entity] = now + g_cvSentry3FireInterval.FloatValue;
     }
-    else if (g_iManagedAssetSentryShellAmmo[entity] <= 0)
-    {
-        // This sequence is present in the supplied sentry3.mdl.
-    }
-
     LaunchLevel3SentryRocket(entity, start, targetPosition, now);
 }
 

@@ -79,7 +79,7 @@ The TF2 Skeleton source was audited as a reference, but playable Skeleton NPCs a
 ## v0.7.5-dev4 sentry audio and animation refinement
 
 - The supplied Level 3 model contains `fire_empty`, `idle_off`, `fire` and `fire_rocket`; only `idle_off` is now requested by the CS:S controller because the firing sequences can move the entire prop unstably.
-- The controller now returns to `idle_off` while acquiring a target or lacking a visible target, uses `fire_empty` after shell ammunition is exhausted, and briefly protects the rocket firing animation from immediate overwrite.
+- The dev6 controller now stays in the stable `idle_off` sequence even while firing. The previous full-model fire animations were disabled after they were observed to destabilize the prop in CS:S.
 - The minigun remains a CS:S hitscan bullet with a beam tracer and now uses the stock `weapons/m249/m249-1.wav` sound.
 - The sentry rocket uses the stock CS:S HE grenade world model by default and keeps the managed scripted trajectory/damage. Its impact plays `weapons/hegrenade/explode5.wav`.
 - `!mw2_assetdiag` now reports the primary sentry MDL companions, important sentry VMT/VTF files and both CS:S sound files.
