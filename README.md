@@ -16,7 +16,15 @@ The current development branch is `feature/v0.7.3-native-buy-team-ammo-engineer-
 - **Engineer dispenser:** the Engineer can deploy a TF2 Level 3 dispenser from the shared `!ks` menu. It heals, restores armor and supplies reserve ammo to nearby teammates.
 - **No keybind setup:** `!help` now lists the actual in-game controls and menu actions. It no longer recommends F-key or mouse-side-button binds.
 
-The v0.7.3-dev2 SourcePawn changes remove the plugin's calls to the unresolved CSTRIKE translated-alias native, preserve the team starter pistol, remove free role-spawn armor/defuser grants, and restrict paid team ammo to Engineers. GitHub Actions run #44 compiled these changes with SourceMod 1.13.0-git7481: 0 errors, 229 warnings. Live listen-server verification is still pending. See `CHANGELOG_v0.7.3-dev.md` and `docs/USER_TESTING_AND_ASSETS.md`.
+The v0.7.3-dev2 SourcePawn changes remove the plugin's calls to the unresolved CSTRIKE translated-alias native, preserve the team starter pistol, remove free role-spawn armor/defuser grants, and restrict paid team ammo to Engineers. The v0.7.3-dev3 follow-up fixes bot loadout initialization, counts kills against ordinary CS:S bots, and gives ordinary quota bots their own reward AI. GitHub Actions run #47 compiled dev3 with SourceMod 1.13.0-git7481: 0 errors, 231 warnings. Live listen-server verification is still pending. See `CHANGELOG_v0.7.3-dev.md` and `docs/USER_TESTING_AND_ASSETS.md`.
+
+## v0.7.3-dev3 bot AI and progression
+
+- Ordinary `bot_quota` bots and managed MW2 reinforcements both earn Conventional reward stock / Support War Credits from enemy kills.
+- Human kills on ordinary bots now count toward human progression; normal bots also receive kill progress when they defeat enemies.
+- Ordinary bots use the same role-aware automatic killstreak/support action logic as managed reinforcements. They do not call the fourth reinforcement reward, avoiding recursive bot spawning.
+- Market initialization waits until CS:S creates `m_iAccount`; bot loadout code has a tracked primary-weapon fallback and assigns a fallback team role if a bot skin cannot be mapped.
+- `!mw2_botdiag` now audits alive bots, primary-weapon presence, mapped roles and doctrine state, with per-bot details in the server console/log.
 
 ## v0.7.2 foundation
 
