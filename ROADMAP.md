@@ -42,8 +42,9 @@ Status labels: **Planned** = agreed direction, not implemented; **In progress** 
 
 - [ ] Select and validate TF2 models/materials/sounds from local game content; do not commit Valve assets.
 - [ ] Add tested optional model/material download manifests with CS:S-compatible fallbacks.
-- [ ] Recreate the useful TF2 Skeleton behavior as a shared target-acquisition and steering controller.
-- [ ] Adapt that behavior independently to APC movement and bomber approach/attack logic.
+- [x] Add a SourcePawn Skeleton-inspired target-acquisition/steering adapter shared by APC and aircraft controllers.
+- [x] Apply nearby-enemy pursuit to APC movement and smooth cluster reacquisition to bomber approach (compile-verified; live tuning still needed).
+- [ ] Validate TF2 Skeleton models/animations as optional visual replacements; native TF2 entity registration/AI is not imported.
 - [ ] Determine whether any specific behavior truly requires native C++ integration.
 
 ### Battlefield support systems
