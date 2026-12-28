@@ -9,20 +9,20 @@ The current development branch is `feature/v0.7.3-native-buy-team-ammo-engineer-
 ## v0.7.3 development pass
 
 - **Native buy HUD:** `!buy` opens the game's own `buymenu`; this project changes the weapon price lookup instead of drawing a substitute shop.
-- **Team ammo support:** the shared `!ks` menu has a $350 whole-team reserve-ammo resupply option in both doctrines. `!ammo` remains a command alias.
+- **Engineer team ammo:** Engineers alone see the $350 whole-team reserve-ammo resupply option in either doctrine. `!ks ammo` and `!ammo` are Engineer-only entry points.
 - **Scout War Machine:** after the Conventional Scout unlocks it, holding primary fire (M1) launches its five explosive shells on a 0.65-second cooldown. Normal primary fire is suppressed while the War Machine is armed.
 - **TF2 Level 3 sentry:** the controller now selects the TF2 `sentry3.mdl` when present, drives its `aim_pitch` / `aim_yaw` pose parameters and requests its `idle_off`, `fire` and `fire_rocket` sequences. If the model is absent it falls back to the HL2 floor turret.
 - **Hit-based sentry service:** friendly bullets or knife hits repair the sentry and replenish shells/rockets; one service action costs $300.
 - **Engineer dispenser:** the Engineer can deploy a TF2 Level 3 dispenser from the shared `!ks` menu. It heals, restores armor and supplies reserve ammo to nearby teammates.
 - **No keybind setup:** `!help` now lists the actual in-game controls and menu actions. It no longer recommends F-key or mouse-side-button binds.
 
-The latest v0.7.3 SourcePawn compile passed in GitHub Actions run #39 with 0 errors and 229 warnings; this includes the TF2 buildable download manifest. Listen-server gameplay verification is still pending. See `CHANGELOG_v0.7.3-dev.md` and `docs/USER_TESTING_AND_ASSETS.md`.
+The v0.7.3-dev2 SourcePawn changes remove the plugin's calls to the unresolved CSTRIKE translated-alias native, preserve the team starter pistol, remove free role-spawn armor/defuser grants, and restrict paid team ammo to Engineers. A fresh CI build and live listen-server verification are still pending. See `CHANGELOG_v0.7.3-dev.md` and `docs/USER_TESTING_AND_ASSETS.md`.
 
 ## v0.7.2 foundation
 
 - `!ks` is doctrine-aware: Conventional opens killstreaks; Support opens perks. `!perks` remains an alias.
 - `!ks 1-4` selects the active doctrine's reward/tier.
-- Default primary, sidearm and grenade slots are stripped once a role is detected, including before doctrine selection. Knife and objective C4 remain utility exceptions.
+- Default primary weapons and grenades are removed once a role is detected, including before doctrine selection. The native CT USP / T Glock starter pistol, knife and objective C4 remain. Role selection no longer grants an assault suit or CT defuse kit.
 - The help guide retains its role-reference pages.
 
 The v0.7.2 SourcePawn compile passed in GitHub Actions run #27 with 0 errors and 220 warnings.
