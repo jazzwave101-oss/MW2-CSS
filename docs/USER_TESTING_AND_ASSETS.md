@@ -1,6 +1,6 @@
 # How to test v0.7.3 on the Windows x64 CS:S listen server
 
-GitHub Actions run #39 compiled v0.7.3 with SourceMod 1.13.0-git7481: 0 errors and 229 warnings. The build includes the `css_mw2_model_downloads.txt` manifest. Runtime tests are still pending.
+GitHub Actions run #39 compiled v0.7.3-dev1 with SourceMod 1.13.0-git7481: 0 errors and 229 warnings. The dev2 changes have not yet been compiled in CI. Runtime tests are still pending.
 
 ## 1. Native CS:S buy HUD and dynamic prices
 
@@ -12,13 +12,14 @@ GitHub Actions run #39 compiled v0.7.3 with SourceMod 1.13.0-git7481: 0 errors a
 
 `!buy` delegates to the native CS:S `buymenu`; the plugin no longer draws a custom shop menu. The price integration is separate from the menu-opening command. A custom `.res` is not expected to be required just to open the stock buy HUD. If the native HUD opens but its displayed prices remain unchanged, send a screenshot and the relevant buy-menu resource file(s) so the VGUI display path can be checked.
 
-## 2. Shared doctrine menu and team ammo
+## 2. Engineer-only team ammo
 
-1. Select a normal CS:S skin and choose Conventional or Support.
-2. Use `!ks`. Both doctrine versions should include a `TEAM AMMO RESUPPLY` option.
-3. Select it while alive with teammates who have purchased guns. It should top up reserve ammo for every living teammate on your team and charge the activator $350 once.
-4. Test the legacy `!ammo` command; it should invoke the same team-wide resupply.
+1. Select an Engineer skin and choose either Conventional or Support.
+2. Use `!ks`. The Engineer should see `ENGINEER TEAM AMMO`; non-Engineer classes should not see the option.
+3. As Engineer, select it while alive with teammates who have purchased guns. It should top up reserve ammo for every living teammate on your team and charge the Engineer $350 once.
+4. Test `!ks ammo` and `!ammo` as Engineer; both should work. Test the same commands as another role; they must be rejected without charge.
 5. Confirm the action does not charge cash if no reserve ammo can be supplied.
+6. In Support doctrine, verify the existing Engineer tier-3 Portable Supply still works separately on its cooldown.
 
 ## 3. Scout War Machine M1 control
 
@@ -49,8 +50,11 @@ The supplied model archive includes `sentry3.mdl`, `.vvd`, `.dx90.vtx` and `.phy
 
 ## 6. Skin/loadout and help regression tests
 
-- Confirm default primary, sidearm and grenade slots are stripped after role detection, including before doctrine selection.
-- Change to another standard player skin and use `!class`; old firearms/grenades should be removed and doctrine selection should reset.
+- Confirm default primary weapons and grenades are stripped after role detection, including before doctrine selection.
+- Confirm the native CT USP / T Glock starter pistol remains usable and does not trigger the market's unpurchased-weapon guard.
+- Buy a different sidearm; confirm it replaces the starter pistol and the purchase is charged/tracked once.
+- Confirm class/role selection does not grant an assault suit, CT defuse kit, primary firearm or grenade.
+- Change to another standard player skin and use `!class`; old purchased firearms/grenades should be removed and doctrine selection should reset.
 - `!help` should show command actions, not keybind suggestions. `!kshelp` remains a help alias.
 - `!ks 1-4` should continue selecting Conventional rewards or Support tiers.
 
