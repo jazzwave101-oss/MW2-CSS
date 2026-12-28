@@ -1,62 +1,60 @@
 # CS:S MW2 Killstreaks & Doctrines
 
-A Counter-Strike: Source (Source 1) gameplay project bringing MW2-style killstreaks, role doctrines, a demand-priced buy HUD, reinforcement squads and TF2-inspired battlefield assets into a CS:S listen or dedicated server.
+A Counter-Strike: Source (Source 1) gameplay project bringing MW2-style killstreaks, role doctrines, a native dynamic-price buy HUD, reinforcement squads and TF2-inspired battlefield assets into a CS:S listen or dedicated server.
 
 ## Current development state
 
-The latest gameplay work is on branch feature/v0.7.2-doctrine-aware-ks-help-loadout, based on the v0.7.1 market/reinforcement/sentry pass.
+The current development branch is `feature/v0.7.3-native-buy-team-ammo-engineer-tools`, built on the v0.7.2 doctrine-aware command/menu changes. It remains experimental until tested in the Windows x64 CS:S listen server.
 
-**Latest build:** SourcePawn compiled successfully with SourceMod 1.13.0-git7481, matching the reported server compiler/runtime. The Level 3 sentry, HUD price integration and live-round reinforcement changes compile with 0 errors and 218 warnings. This is not yet live-gameplay-verified. See GitHub Actions for the compiler log and artifact.
+## v0.7.3 development pass
 
-## v0.7.1 changes (compile-verified)
+- **Native buy HUD:** `!buy` opens the game's own `buymenu`; this project changes the weapon price lookup instead of drawing a substitute shop.
+- **Team ammo support:** the shared `!ks` menu has a $350 whole-team reserve-ammo resupply option in both doctrines. `!ammo` remains a command alias.
+- **Scout War Machine:** after the Conventional Scout unlocks it, holding primary fire (M1) launches its five explosive shells on a 0.65-second cooldown. Normal primary fire is suppressed while the War Machine is armed.
+- **TF2 Level 3 sentry:** the controller now selects the TF2 `sentry3.mdl` when present, drives its `aim_pitch` / `aim_yaw` pose parameters and requests its `idle_off`, `fire` and `fire_rocket` sequences. If the model is absent it falls back to the HL2 floor turret.
+- **Hit-based sentry service:** friendly bullets or knife hits repair the sentry and replenish shells/rockets; one service action costs $300.
+- **Engineer dispenser:** the Engineer can deploy a TF2 Level 3 dispenser from the shared `!ks` menu. It heals, restores armor and supplies reserve ammo to nearby teammates.
+- **No keybind setup:** `!help` now lists the actual in-game controls and menu actions. It no longer recommends F-key or mouse-side-button binds.
 
-- **Native CS:S buy HUD pricing:** normal CS:S buying is enabled; CS_OnGetWeaponPrice overrides the game's weapon price lookup and CS_OnBuyCommand tracks purchases.
-- **Local Dynamic Weapon Pricing:** separate pistol and non-pistol markets learn from prior-round spend. Popular weapons rise, lower-demand alternatives fall; prices are persisted between maps.
-- **Random match openings:** every map receives a small price variation, with floor/ceiling limits and smoothed demand response.
-- **Live-round reinforcements:** newly-called bots are explicitly respawned during an active round when needed; duplicate-safe loadout queuing prevents double purchases.
-- **TF2 Level 3 sentry combat:** 216 health, visible-enemy targeting, idle scanning, smooth tracking, 16-damage minigun fire, guided rockets, finite ammo and an Engineer rearm command.
-- The TF2 visual model remains optional local content. The default CS:S/HL2 turret visual is retained as a fallback.
+The v0.7.3 SourcePawn changes still need a fresh CI compile and listen-server playtest. See `CHANGELOG_v0.7.3-dev.md` and `docs/USER_TESTING_AND_ASSETS.md`.
 
-See docs/V0.7.1_GAMEPLAY.md, docs/USER_TESTING_AND_ASSETS.md and CHANGELOG_v0.7.1-dev.md.
+## v0.7.2 foundation
 
-## v0.7.2 development pass (CI pending)
+- `!ks` is doctrine-aware: Conventional opens killstreaks; Support opens perks. `!perks` remains an alias.
+- `!ks 1-4` selects the active doctrine's reward/tier.
+- Default primary, sidearm and grenade slots are stripped once a role is detected, including before doctrine selection. Knife and objective C4 remain utility exceptions.
+- The help guide retains its role-reference pages.
 
-- `!ks` is now doctrine-aware: Conventional opens killstreak rewards; Support opens perks. `!perks` remains an alias.
-- `!ks 1-4` selects the current doctrine's reward/tier.
-- `!help` starts with practical client-console keybind examples, then keeps the role reference pages.
-- Default primary, sidearm and grenade loadouts are stripped as soon as a role is detected, even before doctrine selection. The standard knife and objective C4 remain utility exceptions.
-- Skeleton NPCs are out of current scope. Existing scripted APC, Helicopter and Gunship call-ins stay in place as vehicle support.
-- The TF2 Level 3 sentry controller still uses the fallback model until the user supplies the local TF2 sentry3 model and buildable materials.
+The v0.7.2 SourcePawn compile passed in GitHub Actions run #27 with 0 errors and 220 warnings.
 
-The v0.7.2 SourcePawn compile passed in GitHub Actions run #27 with 0 errors and 220 warnings; listen-server gameplay verification is still pending. See CHANGELOG_v0.7.2-dev.md and docs/USER_TESTING_AND_ASSETS.md.
+## Native buy HUD and local market
 
-## Important distinction: local market versus worldwide demand
+CS:S uses the native buy menu and its ordinary buy-zone / buy-time restrictions. The plugin overrides prices through `CS_OnGetWeaponPrice`, tracks native purchases with `CS_OnBuyCommand`, and adjusts prices using this server's previous-round demand. Prices persist locally in `addons/sourcemod/data/cssmw2_market.kv`. The implementation does not require a worldwide market service.
 
-Valve's old CS:S global purchase feed is retired and cannot be queried by this plugin. v0.7.1 implements a server-local version of the same basic market behavior, persisted in addons/sourcemod/data/cssmw2_market.kv. A true multi-server community market would require a separate aggregation service and several participating servers. The local market works without any external service.
+## TF2 assets
 
-## TF2 source and assets
-
-Valve's public Source SDK 2013 repository provides the TF2 sentry source reference. The project recreates sentry behavior in SourcePawn rather than importing TF2's entity class. The Level 3 sentry model/material binaries are not in this repository; see docs/TF2_ASSET_PORTING.md for the exact local asset request.
+The user-supplied buildables archives contain the TF2 sentry/dispenser model files and VMT material definitions. The VTF texture images are not present in those two archives, so the models still need their referenced textures before their appearance can be considered complete. See `docs/TF2_ASSET_PORTING.md` for the exact local folder layout and outstanding texture list.
 
 No Valve-owned model, material, sound, particle or map binaries are committed here.
 
 ## Project tracks
 
-- **Gameplay plugin:** SourcePawn owns roles/doctrines, reward progression, weapon pricing, bot intelligence, reinforcements, scripted vehicles and the Level 3 sentry controller.
-- **Native Monster extension:** separate optional C++ workstream. The current Windows x64 probe is only a loader/ABI test, not a completed NPC port.
-- **Vehicle and sentry visuals:** optional local-only APC / Helicopter / Gunship reskins and TF2 Level 3 sentry model integration.
-- **TF2 assets:** optional local-only model/material integration with CS:S-compatible fallbacks.
+- **Gameplay plugin:** SourcePawn owns roles/doctrines, reward progression, weapon pricing, bot intelligence, reinforcements, scripted vehicles, the Level 3 sentry and Engineer dispenser.
+- **Native Monster extension:** separate optional C++ workstream. The Windows x64 probe is only a loader/ABI test, not a completed NPC port.
+- **Vehicle and building visuals:** optional local-only APC / Helicopter / Gunship reskins and TF2 buildable model integration.
+- **Skeleton NPCs:** deferred; the current vehicle-support design does not need a separate Skeleton bot system.
 
 ## Key documentation
 
-- ROADMAP.md
-- docs/ARCHITECTURE.md
-- docs/FEATURE_SPECS.md
-- docs/V0.7.1_GAMEPLAY.md
-- CHANGELOG_v0.7.2-dev.md
-- docs/TF2_ASSET_PORTING.md
-- docs/USER_TESTING_AND_ASSETS.md
-- docs/PLAYTEST_v0.6.0.md
+- `ROADMAP.md`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_SPECS.md`
+- `docs/V0.7.1_GAMEPLAY.md`
+- `CHANGELOG_v0.7.2-dev.md`
+- `CHANGELOG_v0.7.3-dev.md`
+- `docs/TF2_ASSET_PORTING.md`
+- `docs/USER_TESTING_AND_ASSETS.md`
+- `docs/PLAYTEST_v0.6.0.md`
 
 ## Compatibility boundaries
 
@@ -68,4 +66,4 @@ No Valve-owned model, material, sound, particle or map binaries are committed he
 
 ## Builds
 
-The SourcePawn workflow downloads the matching SourceMod 1.13.0-git7481 compiler, compiles scripting/css_mw2_doctrines.sp and uploads css_mw2_doctrines.smx. The separate Monster workflow builds the Windows x64 extension probe. Workflow artifacts are retained for 30 days.
+The SourcePawn workflow downloads the matching SourceMod 1.13.0-git7481 compiler, compiles `scripting/css_mw2_doctrines.sp` and uploads `css_mw2_doctrines.smx`. The separate Monster workflow builds the Windows x64 extension probe. Workflow artifacts are retained for 30 days.
