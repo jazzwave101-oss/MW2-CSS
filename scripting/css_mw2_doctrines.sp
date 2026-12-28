@@ -4242,10 +4242,60 @@ void FireAPCTurret(int entity, const float origin[3], float now)
 // Aircraft fly-bys and shot-down HL2 payload props
 // -----------------------------------------------------------------------------
 
-void StartAirAttack(int client, const float target[3], int mode, bool useChopper, int payloadCount = -1, float damageOverride = 0.0, float radiusOverride = 0.0)
+bool SnapStrikePointToGround(const float requested[3], float snapped[3])
+{
+    float start[3], end[3];
+    start[0] = requested[0]; start[1] = requested[1]; start[2] = requested[2] + 256.0;
+    end[0] = requested[0]; end[1] = requested[1]; end[2] = requested[2] - 1024.0;
+    Handle trace = TR_TraceRayFilterEx(start, end, MASK_SOLID, RayType_EndPoint, TraceFilter_APCPath, -1);
+    bool found = trace != INVALID_HANDLE && TR_DidHit(trace);
+    if (found)
+    {
+        TR_GetEndPosition(snapped, trace);
+        snapped[2] += 8.0;
+    }
+    if (trace != INVALID_HANDLE)
+        delete trace;
+    if (!found)
+        for (int axis = 0; axis < 3; axis++)
+            snapped[axis] = requested[axis];
+    return found;
+}
+
+void PlayAirstrikeAmbience(bool helicopter, const float point[3])
+{
+    if (helicopter)
+    {
+        static const char helicopterSounds[][] =
+        {
+            "ambient/overhead/hel1.wav",
+            "ambient/overhead/hel2.wav"
+        };
+        EmitSoundToAll(helicopterSounds[GetRandomInt(0, sizeof(helicopterSounds) - 1)],
+            SOUND_FROM_WORLD, SNDCHAN_STATIC, SNDLEVEL_NORMAL, SND_NOFLAGS,
+            0.9, SNDPITCH_NORMAL, -1, point);
+    }
+    else
+    {
+        static const char aircraftSounds[][] =
+        {
+            "ambient/overhead/plane1.wav",
+            "ambient/overhead/plane2.wav",
+            "ambient/overhead/plane3.wav"
+        };
+        EmitSoundToAll(aircraftSounds[GetRandomInt(0, sizeof(aircraftSounds) - 1)],
+            SOUND_FROM_WORLD, SNDCHAN_STATIC, SNDLEVEL_NORMAL, SND_NOFLAGS,
+            0.9, SNDPITCH_NORMAL, -1, point);
+    }
+}
+
+void StartAirAttack(int client, const float strikeTarget[3], int mode, bool useChopper, int payloadCount = -1, float damageOverride = 0.0, float radiusOverride = 0.0)
 {
     if (!IsValidClient(client, true))
         return;
+    float strikeTarget[3];
+    SnapStrikePointToGround(target, strikeTarget);
+    PlayAirstrikeAmbience(useChopper, strikeTarget);
     int team = GetClientTeam(client);
     int modelIndex = useChopper ? g_iChopperModelIndex : g_iGunshipModelIndex;
     char modelPath[PLATFORM_MAX_PATH];
@@ -4261,9 +4311,9 @@ void StartAirAttack(int client, const float target[3], int mode, bool useChopper
     direction[1] = Sine(randomYaw);
     direction[2] = 0.0;
     float start[3], angles[3];
-    start[0] = target[0] - direction[0] * 1150.0;
-    start[1] = target[1] - direction[1] * 1150.0;
-    start[2] = target[2] + g_cvAircraftAltitude.FloatValue;
+    start[0] = strikeTarget[0] - direction[0] * 1150.0;
+    start[1] = strikeTarget[1] - direction[1] * 1150.0;
+    start[2] = strikeTarget[2] + g_cvAircraftAltitude.FloatValue;
     GetVectorAngles(direction, angles);
     int aircraft = -1;
     if (modelIndex > 0)
@@ -4279,8 +4329,8 @@ void StartAirAttack(int client, const float target[3], int mode, bool useChopper
         g_bManagedAssetAttackStarted[aircraft] = false;
         for (int axis = 0; axis < 3; axis++)
         {
-            g_vManagedAssetTarget[aircraft][axis] = target[axis];
-            g_vManagedAssetHomeTarget[aircraft][axis] = target[axis];
+            g_vManagedAssetTarget[aircraft][axis] = strikeTarget[axis];
+            g_vManagedAssetHomeTarget[aircraft][axis] = strikeTarget[axis];
             g_vManagedAssetVelocity[aircraft][axis] = direction[axis] * 700.0;
         }
         g_fManagedAssetNextTargetScan[aircraft] = GetGameTime() + 0.35;
@@ -4292,11 +4342,11 @@ void StartAirAttack(int client, const float target[3], int mode, bool useChopper
     {
         if (mode == AirAttack_StrafingRun)
         {
-            ApplyAerialStrafe(client, target, 3);
-            LaunchAirPayloads(client, team, target, AirAttack_BomberGrenades, start, 12, 82.0, 290.0);
+            ApplyAerialStrafe(client, strikeTarget, 3);
+            LaunchAirPayloads(client, team, strikeTarget, AirAttack_BomberGrenades, start, 12, 82.0, 290.0);
         }
         else
-            LaunchAirPayloads(client, team, target, mode, start, (payloadCount >= 0) ? payloadCount : g_cvAirPayloadCount.IntValue, damageOverride, radiusOverride);
+            LaunchAirPayloads(client, team, strikeTarget, mode, start, (payloadCount >= 0) ? payloadCount : g_cvAirPayloadCount.IntValue, damageOverride, radiusOverride);
     }
     char label[48];
     if (mode == AirAttack_StrafingRun) strcopy(label, sizeof(label), "Combine attack helicopter strafing and bombing run");
@@ -4334,8 +4384,9 @@ void LaunchAirPayloads(int client, int team, const float target[3], int mode, co
         start[0] = launch[0] + GetRandomFloat(-90.0, 90.0);
         start[1] = launch[1] + GetRandomFloat(-90.0, 90.0);
         start[2] = launch[2] - 40.0;
-        float along = GetRandomFloat(-650.0, 650.0);
-        float across = GetRandomFloat(-420.0, 420.0);
+        float spread = (mode == AirAttack_MixedAssault) ? 0.45 : 1.0;
+        float along = GetRandomFloat(-650.0, 650.0) * spread;
+        float across = GetRandomFloat(-420.0, 420.0) * spread;
         impact[0] = target[0] + sweepDir[0] * along + sweepSide[0] * across;
         impact[1] = target[1] + sweepDir[1] * along + sweepSide[1] * across;
         impact[2] = target[2] + 8.0;
@@ -4362,9 +4413,10 @@ void LaunchAirPayloads(int client, int team, const float target[3], int mode, co
         start[0] = launch[0] + GetRandomFloat(-170.0, 170.0);
         start[1] = launch[1] + GetRandomFloat(-170.0, 170.0);
         start[2] = launch[2] - 35.0;
-        float spacing = (grenades > 1) ? (1500.0 / float(grenades - 1)) : 0.0;
-        float along = -750.0 + float(i) * spacing;
-        float across = GetRandomFloat(-260.0, 260.0);
+        float spread = (mode == AirAttack_MixedAssault) ? 0.45 : 1.0;
+        float spacing = (grenades > 1) ? (1500.0 * spread / float(grenades - 1)) : 0.0;
+        float along = -750.0 * spread + float(i) * spacing;
+        float across = GetRandomFloat(-260.0, 260.0) * spread;
         impact[0] = target[0] + sweepDir[0] * along + sweepSide[0] * across;
         impact[1] = target[1] + sweepDir[1] * along + sweepSide[1] * across;
         impact[2] = target[2] + 8.0;
