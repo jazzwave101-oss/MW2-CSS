@@ -295,6 +295,7 @@ bool g_bRecentTeamSpawnValid[4];
 char g_sLastWeapon[MAXPLAYERS + 1][32];
 bool g_bRoundEnding;
 float g_fRoundStartTime;
+float g_fRoundStartGameTime;
 ConVar g_cvNativeBuyTime;
 bool g_bAgentHintShown[MAXPLAYERS + 1];
 bool g_bPendingAgentModel[MAXPLAYERS + 1];
@@ -579,6 +580,7 @@ public void OnConfigsExecuted()
 public void OnMapStart()
 {
     g_fRoundStartTime = GetGameTime();
+    g_fRoundStartGameTime = GetGameTime();
     PrecacheSound("ambient/overhead/hel1.wav", true);
     PrecacheSound("ambient/overhead/hel2.wav", true);
     PrecacheSound("ambient/overhead/plane1.wav", true);
@@ -611,6 +613,7 @@ public void OnMapStart()
 public void OnMapEnd()
 {
     g_fRoundStartTime = 0.0;
+    g_fRoundStartGameTime = 0.0;
     for (int zone = 0; zone < MAX_ACTIVE_ZONES; zone++) g_bManagedZoneActive[zone] = false;
     for (int entity = MaxClients + 1; entity < MW2_MAX_ASSET_ENTS; entity++)
     {
@@ -4289,7 +4292,7 @@ void PlayAirstrikeAmbience(bool helicopter, const float point[3])
     }
 }
 
-void StartAirAttack(int client, const float strikeTarget[3], int mode, bool useChopper, int payloadCount = -1, float damageOverride = 0.0, float radiusOverride = 0.0)
+void StartAirAttack(int client, const float target[3], int mode, bool useChopper, int payloadCount = -1, float damageOverride = 0.0, float radiusOverride = 0.0)
 {
     if (!IsValidClient(client, true))
         return;
