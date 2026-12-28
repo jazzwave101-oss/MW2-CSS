@@ -1,0 +1,13 @@
+# Local build outputs and generated binaries
+build/
+deps/
+*.dll
+*.so
+*.smx
+*.pdb
+*.obj
+*.ilk
+*.user
+*.suo
+.DS_Store
+Thumbs.db
