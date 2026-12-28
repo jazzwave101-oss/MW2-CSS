@@ -1,6 +1,6 @@
 # Project roadmap
 
-Status labels: **Planned** = agreed direction, not implemented; **In progress** = actively being developed; **Built** = code exists and compiles; **Live-tested** = verified in the target CS:S runtime.
+Status labels: **Planned** = agreed direction, not implemented; **In progress** = actively being developed; **Built** = code exists; **Compile-verified** = CI accepted the source; **Live-tested** = verified in the target CS:S runtime.
 
 ## Current foundation
 
@@ -12,29 +12,31 @@ Status labels: **Planned** = agreed direction, not implemented; **In progress** 
 
 ## Gameplay systems
 
-### Weapon economy and native buy HUD — built, compile-verified
+### Native buy HUD and local weapon economy
 
-- [x] Restore the standard CS:S buy menu rather than blocking native buy commands.
-- [x] Hook CS_OnGetWeaponPrice so CS:S uses the local dynamic price table.
-- [x] Hook CS_OnBuyCommand to track/claim native bought weapon entities.
+- [x] Open the standard CS:S buy HUD through `!buy`; do not render a substitute shopping menu.
+- [x] Override native weapon price lookups with `CS_OnGetWeaponPrice`.
+- [x] Track native purchases with `CS_OnBuyCommand`.
 - [x] Support 27 CS:S firearms and grenade types.
-- [x] Add separate pistol and non-pistol market pools inspired by Valve's 2006 Dynamic Weapon Pricing.
-- [x] Recalculate from prior-round spend and adjust the next round's prices.
-- [x] Add per-map opening price variation, floor/ceiling ratios and per-update change limits.
-- [x] Persist server-local prices between maps.
-- [ ] Confirm that prices display correctly in the native CS:S buy HUD and that money deductions match.
-- [ ] Live-test weapon replacement, grenade purchases, ammo and dropped-weapon restrictions.
-- [ ] Optional: build a central aggregation service for multiple participating servers; Valve's original global data feed is not available.
+- [x] Adjust server-local prices from prior-round spend and persist them between maps.
+- [ ] Live-test displayed prices, purchase money deduction, buy-zone/time rules, weapon replacement and dropped-weapon restrictions.
 
-### Bot intelligence — built, compile-verified
+### Doctrine menus, shared team ammo and loadout rules
 
-- [x] Allow managed reinforcement bots to earn kill progression and call Conventional rewards.
-- [x] Allow managed bots to choose Conventional or Support doctrine.
-- [x] Give Support bots role-specific abilities and cooldowns.
-- [x] Make reinforcement bots purchase their weapons through the market.
-- [ ] Live-test bot target selection, affordability and crowded-server stability.
+- [x] Make `!ks` doctrine-aware; keep `!perks` as an alias.
+- [x] Add team-wide reserve-ammo resupply to both doctrine menus and keep `!ammo` as an alias.
+- [x] Strip default primary, sidearm and grenade slots immediately after role detection.
+- [x] Replace bind-heavy `!help` first page with gameplay commands.
+- [ ] Live-test team ammo supply/charge and doctrine menu callbacks with multiple players.
 
-### Reinforcement insertion and lifetime — built, compile-verified
+### Scout War Machine
+
+- [x] Arm five explosive shells with the Conventional Scout reward.
+- [x] Use M1 / primary fire as the trigger with a 0.65-second cooldown.
+- [x] Suppress ordinary primary weapon fire while War Machine ammo remains.
+- [ ] Live-test input suppression, shot timing, projectile aim/impact, ammo depletion and normal gunfire restoration.
+
+### Reinforcement insertion and lifetime
 
 - [x] Preserve the agreed death rule: dying halves accumulated kill progress.
 - [x] Set managed reinforcement lifetime to 180 seconds.
@@ -43,38 +45,40 @@ Status labels: **Planned** = agreed direction, not implemented; **In progress** 
 - [x] Add a duplicate-safe bot loadout queue.
 - [ ] Live-test a clutch call-in, spawn placement, team balance, and expiry across round transitions.
 
-### TF2 Level 3 sentry — built, compile-verified
+### TF2 Level 3 sentry
 
 - [x] Add a dedicated sentry controller separate from APC/field turret fire.
-- [x] Add closest visible-enemy targeting and an idle ±50-degree scan.
-- [x] Add smooth tracking, 16-damage minigun fire and guided rocket volleys.
-- [x] Add configurable range, bullet/rocket damage, interval and rocket ammo.
-- [x] Add a finite 200-shell pool and Engineer rearm action (+40 shells / +8 rockets for $300).
-- [ ] Live-test aiming, world collision, rocket impacts, damage attribution and friendly-fire filtering.
-- [ ] Add pose-parameter turret-head rotation and muzzle/rocket attachment support after TF2 model testing.
-- [ ] Add construction/upgrade stages, authentic wrench animation/metal accounting and optional Wrangler/sapper behavior.
+- [x] Add closest visible-enemy targeting, ±50-degree idle scan and smooth aim.
+- [x] Add 16-damage minigun fire and guided rocket volleys.
+- [x] Select the local TF2 `sentry3.mdl` when present and retain the HL2 floor-turret fallback.
+- [x] Drive `aim_pitch` / `aim_yaw` pose parameters and request `idle_off`, `fire` and `fire_rocket` sequences.
+- [x] Replace the `!sentryrearm` command with friendly bullet/knife hit service (ammo, rockets and health for $300).
+- [ ] Live-test prop animation, melee hit detection, friendly service, aim, rocket impacts and destruction.
 
-### TF2 Skeleton recreation — in progress (source audited; gameplay implementation planned)
+### Engineer dispenser
 
-- [x] Locate Valve's original TF2 Skeleton and sentry source in the public Source SDK 2013 repository.
-- [x] Document Skeleton health, locomotion, target-selection, melee and mini-spawn behavior.
-- [ ] Implement a CS:S native-bot Skeleton with TF2 model, melee-only combat and target reacquisition.
-- [ ] Implement three Mini Skeletons on a normal Skeleton death.
-- [ ] Add the Skeleton King as a separate boss variant after normal/minis are stable.
-- [ ] Live-test the model, collision, navmesh movement, melee range and death/mini behavior.
+- [x] Add a deployable Level 3 dispenser option to both doctrine menus for Engineer.
+- [x] Add local model selection, 300 HP, $1,200 cost, 45-second cooldown and 180-second lifetime.
+- [x] Add nearby teammate health, armor and reserve-ammo service.
+- [ ] Supply missing VTF textures and validate the dispenser model/materials in CS:S.
+- [ ] Live-test placement, service radius, team filter, health and destruction.
 
-### TF2 assets and visuals — planned
+### TF2 buildable assets
 
-- [ ] Inspect local skeleton_sniper and buildables/sentry3 model/material files from the user's TF2 installation.
-- [ ] Add optional asset download/precache manifest entries and CS:S-compatible fallbacks.
-- [ ] Validate TF2 skins, attachments, pose parameters, materials and sounds in CS:S.
+- [x] Inspect the user-supplied sentry/dispenser model archive and matching VMT definitions.
+- [ ] Supply the VTF texture images referenced by the supplied materials.
+- [ ] Validate TF2 skins, attachment origins, pose parameters, materials and animation behavior in CS:S.
 - [ ] Keep Valve binary assets out of the Git repository.
 
-### Battlefield support systems
+### Vehicle-support systems
 
-- [ ] Explore deployable defensive turrets, artillery, missile/air-defence systems, tanks and helicopters.
-- [ ] Add counterplay: air-defence systems should intercept or disrupt hostile air support.
-- [ ] Keep each system modular so maps without suitable assets/space remain playable.
+- [x] Keep scripted APC, Helicopter and Gunship call-ins as the current vehicle-support path.
+- [ ] Optional: add further local-only model/material reskins after the sentry and dispenser visual pass.
+
+### TF2 Skeleton recreation — deferred
+
+- [x] Locate and inspect the original TF2 Skeleton source.
+- [ ] Playable Skeleton NPCs are out of the current scope; the vehicle-support system does not need them.
 
 ## Native Monster extension milestones
 
