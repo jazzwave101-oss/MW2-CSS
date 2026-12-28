@@ -1914,16 +1914,39 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
     if (!IsValidClient(client, true))
         return Plugin_Continue;
 
+    // Phoenix tier 4 keeps the existing SMG rush and adds one extra mid-air jump.
+    bool phoenixDoubleJump = GetClientRole(client) == Role_Scout
+        && g_iDoctrine[client] == Doctrine_Support
+        && GetSupportTierForCredits(g_iWarCredits[client][Role_Scout]) >= 4;
+    bool onGround = (GetEntityFlags(client) & FL_ONGROUND) != 0;
+    bool jumpHeld = (buttons & IN_JUMP) != 0;
+    if (!phoenixDoubleJump)
+    {
+        g_bScoutDoubleJumpUsed[client] = false;
+        g_bScoutJumpHeld[client] = jumpHeld;
+    }
+    else
+    {
+        if (onGround)
+            g_bScoutDoubleJumpUsed[client] = false;
+        if (!onGround && jumpHeld && !g_bScoutJumpHeld[client] && !g_bScoutDoubleJumpUsed[client])
+        {
+            float velocity[3];
+            GetEntPropVector(client, Prop_Data, "m_vecVelocity", velocity);
+            velocity[2] = 285.0;
+            TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, velocity);
+            g_bScoutDoubleJumpUsed[client] = true;
+        }
+        g_bScoutJumpHeld[client] = jumpHeld;
+    }
+
     // While armed, primary-fire becomes the War Machine trigger. Holding M1
     // fires on the 0.65-second cooldown and temporarily replaces gunfire.
     if (g_iWarMachineAmmo[client] > 0 && GetClientRole(client) == Role_Scout
-        && g_iDoctrine[client] == Doctrine_Conventional)
+        && g_iDoctrine[client] == Doctrine_Conventional && (buttons & IN_ATTACK) != 0)
     {
-        if ((buttons & IN_ATTACK) != 0)
-        {
-            buttons &= ~IN_ATTACK;
-            FireWarMachineShell(client);
-        }
+        buttons &= ~IN_ATTACK;
+        FireWarMachineShell(client);
     }
     return Plugin_Continue;
 }
@@ -2365,6 +2388,11 @@ void ActivateSupportUltimate(int client, int role)
     // Every Scout Support movement effect is SMG-dependent. Reject the active
     // Adrenaline Rush before starting its cooldown if the player has another
     // weapon equipped; the passive timer also removes the speed bonus off-SMG.
+    if (role == Role_Heavy || role == Role_Demoman || role == Role_Sniper)
+    {
+        OpenSupportAPCTargetMenu(client);
+        return;
+    }
     if (role == Role_Scout)
     {
         char activeWeapon[32];
@@ -2782,6 +2810,11 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
         g_fDamageBoostUntil[victim] = 0.0;
         g_fSpeedBuffUntil[victim] = 0.0;
         g_fScoutRageUntil[victim] = 0.0;
+        g_fInvisibilityUntil[victim] = 0.0;
+        SetEntityRenderMode(victim, RENDER_NORMAL);
+        SetEntityRenderColor(victim, 255, 255, 255, 255);
+        g_bScoutDoubleJumpUsed[victim] = false;
+        g_bScoutJumpHeld[victim] = false;
         SetClientMoveMultiplier(victim, 1.0);
     }
 
@@ -3084,6 +3117,12 @@ public Action Timer_SupportEffects(Handle timer)
     {
         if (!IsValidClient(client, true))
             continue;
+        if (g_fInvisibilityUntil[client] > 0.0 && now >= g_fInvisibilityUntil[client])
+        {
+            g_fInvisibilityUntil[client] = 0.0;
+            SetEntityRenderMode(client, RENDER_NORMAL);
+            SetEntityRenderColor(client, 255, 255, 255, 255);
+        }
         if (g_iDoctrine[client] != Doctrine_Support)
         {
             int conventionalRole = GetClientRole(client);
@@ -5934,13 +5973,12 @@ void ActivateTeamVSAT(int caller, float duration)
     int team = GetClientTeam(caller);
     if (team != TEAM_T && team != TEAM_CT)
         return;
+    // Every team-wide VSAT activation is a brief first-person contact overlay.
+    duration = 4.0;
     float expires = GetGameTime() + duration;
     if (expires > g_fVSATActiveUntil[team])
         g_fVSATActiveUntil[team] = expires;
-    if (g_bRadarManagerHooked)
-        PrintToChatTeam(caller, "\x04[MW2 VSAT]\x01 Orbital VSAT active for %.0f seconds.", duration);
-    else
-        PrintToChat(caller, "\x04[MW2 VSAT]\x01 Radar manager unavailable; VSAT needs runtime validation.");
+    PrintToChatTeam(caller, "\x04[MW2 VSAT]\x01 Enemy contacts highlighted for 4 seconds.");
 }
 
 void MarkVSATContact(int spotter, int target, float duration)
@@ -5952,6 +5990,41 @@ void MarkVSATContact(int spotter, int target, float duration)
     float expires = GetGameTime() + duration;
     if (expires > g_fVSATSpottedUntil[team][target])
         g_fVSATSpottedUntil[team][target] = expires;
+}
+
+public Action Timer_VSATVisuals(Handle timer)
+{
+    if (g_iVSATGlowSprite <= 0)
+        return Plugin_Continue;
+
+    float now = GetGameTime();
+    for (int target = 1; target <= MaxClients; target++)
+    {
+        if (!IsValidClient(target, true))
+            continue;
+        int targetTeam = GetClientTeam(target);
+        if (targetTeam != TEAM_T && targetTeam != TEAM_CT)
+            continue;
+
+        float origin[3];
+        GetClientAbsOrigin(target, origin);
+        origin[2] += 48.0;
+
+        for (int viewer = 1; viewer <= MaxClients; viewer++)
+        {
+            if (!IsValidClient(viewer, true) || GetClientTeam(viewer) == targetTeam)
+                continue;
+            int viewerTeam = GetClientTeam(viewer);
+            if (g_fVSATActiveUntil[viewerTeam] <= now && g_fVSATSpottedUntil[viewerTeam][target] <= now)
+                continue;
+
+            // Team-only world-space contact marker; it is not a radar/map spot
+            // or a true TF2 player-outline shader.
+            TE_SetupGlowSprite(origin, g_iVSATGlowSprite, 0.24, 24.0, 230);
+            TE_SendToClient(viewer, 0.0);
+        }
+    }
+    return Plugin_Continue;
 }
 
 public Action Timer_HookRadarManager(Handle timer)
