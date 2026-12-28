@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.4-dev1"
+#define PLUGIN_VERSION "0.7.5-dev1"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -226,6 +226,7 @@ ConVar g_cvSkinAutoAssign;
 ConVar g_cvSkinRoleMap[8];
 ConVar g_cvAPCModel;
 ConVar g_cvSentryModel;
+ConVar g_cvTurretModel;
 ConVar g_cvChopperModel;
 ConVar g_cvGunshipModel;
 ConVar g_cvRocketModel;
@@ -260,6 +261,9 @@ ConVar g_cvDispenserAmmoInterval;
 ConVar g_cvDispenserLifetime;
 ConVar g_cvDispenserCooldown;
 ConVar g_cvEngineerTeamAmmoCooldown;
+ConVar g_cvDisableEngineAutobalance;
+ConVar g_cvNativeAutoBalance;
+ConVar g_cvNativeLimitTeams;
 
 int g_iRole[MAXPLAYERS + 1];
 int g_iDoctrine[MAXPLAYERS + 1];
@@ -300,6 +304,7 @@ int g_iExplosionSprite = -1;
 int g_iAPCTracerSprite = -1;
 int g_iAPCModelIndex = 0;
 int g_iSentryModelIndex = 0;
+int g_iTurretModelIndex = 0;
 int g_iDispenserModelIndex = 0;
 int g_iChopperModelIndex = 0;
 bool g_bTF2SentryModelActive;
@@ -308,6 +313,7 @@ int g_iRocketModelIndex = 0;
 int g_iGrenadeModelIndex = 0;
 char g_sAPCModel[PLATFORM_MAX_PATH];
 char g_sSentryModel[PLATFORM_MAX_PATH];
+char g_sTurretModel[PLATFORM_MAX_PATH];
 char g_sDispenserModel[PLATFORM_MAX_PATH];
 char g_sChopperModel[PLATFORM_MAX_PATH];
 char g_sGunshipModel[PLATFORM_MAX_PATH];
@@ -461,7 +467,8 @@ public void OnPluginStart()
     g_cvSkinRoleMap[6] = CreateConVar("sm_cssmw2_skin_t_leet_role", "7", "Role for T Leet skin: 5 Heavy, 6 Demoman, 7 Engineer, 8 Scout.", FCVAR_NONE, true, 5.0, true, 8.0);
     g_cvSkinRoleMap[7] = CreateConVar("sm_cssmw2_skin_t_phoenix_role", "8", "Role for T Phoenix skin: 5 Heavy, 6 Demoman, 7 Engineer, 8 Scout.", FCVAR_NONE, true, 5.0, true, 8.0);
     g_cvAPCModel = CreateConVar("sm_cssmw2_model_apc", "models/props_vehicles/apc001.mdl", "APC convoy model; CS:S Compound APC model path.");
-    g_cvSentryModel = CreateConVar("sm_cssmw2_model_sentry", "models/buildables/sentry3.mdl", "TF2 Level 3 sentry model; falls back to the HL2 floor turret if local TF2 model files are unavailable.");
+    g_cvSentryModel = CreateConVar("sm_cssmw2_model_sentry", "models/buildables/sentry3.mdl", "TF2 Level 3 sentry model; install under cstrike/models/buildables with matching materials.");
+    g_cvTurretModel = CreateConVar("sm_cssmw2_model_turret", "models/combine_turrets/floor_turret.mdl", "Basic Engineer field turret; install the HL2 floor turret model under cstrike/models/combine_turrets.");
     g_cvChopperModel = CreateConVar("sm_cssmw2_model_chopper", "models/combine_helicopter.mdl", "HL2 Combine Helicopter model path; copy HL2 assets into cstrike/models.");
     g_cvGunshipModel = CreateConVar("sm_cssmw2_model_gunship", "models/gunship.mdl", "HL2 Combine Gunship model path; copy HL2 assets into cstrike/models.");
     g_cvRocketModel = CreateConVar("sm_cssmw2_model_rocket", "models/weapons/w_missile.mdl", "HL2 RPG missile world model path; may be replaced with a compatible TF2 projectile model.");
@@ -496,6 +503,9 @@ public void OnPluginStart()
     g_cvDispenserLifetime = CreateConVar("sm_cssmw2_dispenser_lifetime", "180.0", "Lifetime of a deployed Engineer dispenser.", FCVAR_NONE, true, 15.0, true, 900.0);
     g_cvDispenserCooldown = CreateConVar("sm_cssmw2_dispenser_cooldown", "45.0", "Seconds between Engineer dispenser deployments.", FCVAR_NONE, true, 1.0, true, 300.0);
     g_cvEngineerTeamAmmoCooldown = CreateConVar("sm_cssmw2_engineer_team_ammo_cooldown", "60.0", "Cooldown between free whole-team ammo resupplies by an Engineer.", FCVAR_NONE, true, 5.0, true, 600.0);
+    g_cvDisableEngineAutobalance = CreateConVar("sm_cssmw2_disable_engine_autobalance", "1", "Disable mp_autoteambalance and mp_limitteams to preserve MW2 reinforcement teams.", FCVAR_NONE, true, 0.0, true, 1.0);
+    g_cvNativeAutoBalance = FindConVar("mp_autoteambalance");
+    g_cvNativeLimitTeams = FindConVar("mp_limitteams");
     g_cvBotQuotaMode = FindConVar("bot_quota_mode");
     g_cvBotQuota = FindConVar("bot_quota");
     g_iRadarSpotOffset = FindSendPropOffs("CCSPlayerResource", "m_bPlayerSpotted");
@@ -513,6 +523,7 @@ public void OnPluginStart()
     RegConsoleCmd("sm_mw2help", Cmd_Help, "Alias for sm_kshelp.");
     RegConsoleCmd("sm_mw2_botdiag", Cmd_ReinforcementDiagnostics, "Show CS:S native bot reinforcement status.");
     RegConsoleCmd("sm_mw2_npcdiag", Cmd_HL2NPCDiagnostics, "Show optional HL2 NPC extension and managed NPC status.");
+    RegConsoleCmd("sm_mw2_assetdiag", Cmd_AssetDiagnostics, "Show local model availability and precache status.");
 
     RegConsoleCmd("say", Cmd_Say);
     RegConsoleCmd("say_team", Cmd_Say);
@@ -545,8 +556,24 @@ public void OnPluginStart()
     PrintToServer("[CSS-MW2] CS:S MW2 Doctrines %s loaded. Real HL2 antlion/zombie call-ins require the Linux NPCs-in-CS:S extension; use sm_mw2_npcdiag to test class registration.", PLUGIN_VERSION);
 }
 
+public void OnConfigsExecuted()
+{
+    if (g_cvDisableEngineAutobalance == null || !g_cvDisableEngineAutobalance.BoolValue)
+        return;
+    if (g_cvNativeAutoBalance == null) g_cvNativeAutoBalance = FindConVar("mp_autoteambalance");
+    if (g_cvNativeLimitTeams == null) g_cvNativeLimitTeams = FindConVar("mp_limitteams");
+    if (g_cvNativeAutoBalance != null) g_cvNativeAutoBalance.SetInt(0);
+    if (g_cvNativeLimitTeams != null) g_cvNativeLimitTeams.SetInt(0);
+    LogMessage("[CSS-MW2] Disabled native CS:S team autobalance and team-size limits for reinforcement stability.");
+}
+
 public void OnMapStart()
 {
+    PrecacheSound("ambient/overhead/hel1.wav", true);
+    PrecacheSound("ambient/overhead/hel2.wav", true);
+    PrecacheSound("ambient/overhead/plane1.wav", true);
+    PrecacheSound("ambient/overhead/plane2.wav", true);
+    PrecacheSound("ambient/overhead/plane3.wav", true);
     for (int team = 0; team < 4; team++)
     {
         g_fVSATActiveUntil[team] = 0.0;
@@ -3080,6 +3107,7 @@ void PrecacheMW2Models()
 {
     g_cvAPCModel.GetString(g_sAPCModel, sizeof(g_sAPCModel));
     g_cvSentryModel.GetString(g_sSentryModel, sizeof(g_sSentryModel));
+    g_cvTurretModel.GetString(g_sTurretModel, sizeof(g_sTurretModel));
     g_cvDispenserModel.GetString(g_sDispenserModel, sizeof(g_sDispenserModel));
     g_cvChopperModel.GetString(g_sChopperModel, sizeof(g_sChopperModel));
     g_cvGunshipModel.GetString(g_sGunshipModel, sizeof(g_sGunshipModel));
@@ -3096,7 +3124,8 @@ void PrecacheMW2Models()
     }
 
     g_iAPCModelIndex = PrecacheMW2ModelPath(g_sAPCModel, "APC");
-    g_iSentryModelIndex = PrecacheMW2ModelPath(g_sSentryModel, "Engineer sentry");
+    g_iSentryModelIndex = PrecacheMW2ModelPath(g_sSentryModel, "TF2 Level 3 Engineer sentry");
+    g_iTurretModelIndex = PrecacheMW2ModelPath(g_sTurretModel, "Basic Engineer field turret");
     g_bTF2SentryModelActive = (g_iSentryModelIndex > 0
         && StrEqual(g_sSentryModel, "models/buildables/sentry3.mdl", false));
     if (g_iSentryModelIndex <= 0)
@@ -3106,15 +3135,19 @@ void PrecacheMW2Models()
         g_iSentryModelIndex = PrecacheMW2ModelPath(g_sSentryModel, "Fallback Engineer floor turret");
         g_bTF2SentryModelActive = false;
     }
+    if (g_iSentryModelIndex <= 0)
+        LogError("[CSS-MW2] Level 3 sentry model unavailable: %s; check MDL/VVD/VTX/PHY and materials.", g_sSentryModel);
+    if (g_iTurretModelIndex <= 0)
+        LogError("[CSS-MW2] Basic field turret model unavailable: %s; check MDL/VVD/VTX/PHY files.", g_sTurretModel);
     g_iDispenserModelIndex = PrecacheMW2ModelPath(g_sDispenserModel, "TF2 Engineer dispenser");
     g_iChopperModelIndex = PrecacheMW2ModelPath(g_sChopperModel, "Combine Helicopter");
     g_iGunshipModelIndex = PrecacheMW2ModelPath(g_sGunshipModel, "Combine Gunship");
     g_iRocketModelIndex = PrecacheMW2ModelPath(g_sRocketModel, "HL2 RPG missile");
     g_iGrenadeModelIndex = PrecacheMW2ModelPath(g_sGrenadeModel, "HL2 grenade");
 
-    LogMessage("[CSS-MW2] Models ready: APC=%d sentry=%d TF2Sentry=%d dispenser=%d chopper=%d gunship=%d rocket=%d grenade=%d.",
-        g_iAPCModelIndex, g_iSentryModelIndex, g_bTF2SentryModelActive,
-        g_iDispenserModelIndex, g_iChopperModelIndex, g_iGunshipModelIndex, g_iRocketModelIndex, g_iGrenadeModelIndex);
+    LogMessage("[CSS-MW2] Models ready: APC=%d TF2 sentry=%d field turret=%d TF2Sentry=%d dispenser=%d chopper=%d gunship=%d rocket=%d grenade=%d.",
+        g_iAPCModelIndex, g_iSentryModelIndex, g_iTurretModelIndex, g_bTF2SentryModelActive,
+        g_iDispenserModelIndex, g_iChopperModelIndex, g_iRocketModelIndex, g_iGrenadeModelIndex);
 }
 
 // -----------------------------------------------------------------------------
@@ -4515,12 +4548,8 @@ public int MenuHandler_SupportAPCTarget(Menu menu, MenuAction action, int client
 
 bool StartStationaryAPCSentry(int owner, const float target[3], bool level3)
 {
-    if (!IsValidClient(owner, true) || g_iSentryModelIndex <= 0)
-    {
-        if (owner > 0 && IsClientInGame(owner))
-            PrintToChat(owner, "\x04[MW2]\x01 Engineer turret model is missing or you are not alive. Install %s.", g_sSentryModel);
+    if (!IsValidClient(owner, true))
         return false;
-    }
 
     float origin[3], angles[3];
     for (int axis = 0; axis < 3; axis++)
@@ -4532,7 +4561,14 @@ bool StartStationaryAPCSentry(int owner, const float target[3], bool level3)
     // rapid 16-damage minigun fire and a 100-damage rocket every 3 seconds.
     float health = level3 ? 216.0 : 150.0;
     float lifetime = level3 ? 105.0 : 65.0;
-    int sentry = CreateManagedModelAsset(g_sSentryModel, Asset_Sentry, GetClientUserId(owner),
+    const char[] modelPath = level3 ? g_sSentryModel : g_sTurretModel;
+    int modelIndex = level3 ? g_iSentryModelIndex : g_iTurretModelIndex;
+    if (modelIndex <= 0)
+    {
+        PrintToChat(owner, "\x04[MW2]\x01 %s model unavailable; run !mw2_assetdiag.", level3 ? "Level 3 sentry" : "field turret");
+        return false;
+    }
+    int sentry = CreateManagedModelAsset(modelPath, Asset_Sentry, GetClientUserId(owner),
         GetClientTeam(owner), origin, angles, health, lifetime);
     if (sentry <= MaxClients || sentry >= MW2_MAX_ASSET_ENTS || !IsValidEntity(sentry))
         return false;
@@ -6214,6 +6250,20 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
     // three-minute wave can cross round boundaries without being respawned.
     // Pending squads/waves are also allowed to finish assembling across rounds.
     LogMessage("[CSS-MW2] Round ended; active reinforcements retained until their individual lifetime expires.");
+}
+
+public Action Cmd_AssetDiagnostics(int client, int args)
+{
+    if (!IsValidClient(client)) return Plugin_Handled;
+    PrintToChat(client, "\x04[MW2 Assets]\x01 APC: %s/%d | TF2 sentry: %s/%d | field turret: %s/%d.",
+        FileExists(g_sAPCModel, true) ? "file" : "missing", g_iAPCModelIndex,
+        FileExists(g_sSentryModel, true) ? "file" : "missing", g_iSentryModelIndex,
+        FileExists(g_sTurretModel, true) ? "file" : "missing", g_iTurretModelIndex);
+    PrintToChat(client, "\x04[MW2 Assets]\x01 Rocket: %s/%d | grenade: %s/%d | dispenser: %s/%d.",
+        FileExists(g_sRocketModel, true) ? "file" : "missing", g_iRocketModelIndex,
+        FileExists(g_sGrenadeModel, true) ? "file" : "missing", g_iGrenadeModelIndex,
+        FileExists(g_sDispenserModel, true) ? "file" : "missing", g_iDispenserModelIndex);
+    return Plugin_Handled;
 }
 
 public Action Cmd_HL2NPCDiagnostics(int client, int args)
