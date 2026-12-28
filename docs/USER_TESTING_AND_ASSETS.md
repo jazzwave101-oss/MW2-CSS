@@ -1,6 +1,6 @@
 # How to help test and extend v0.7.2
 
-The v0.7.1 base was compile-verified. The v0.7.2 command/help/loadout changes are awaiting their CI compile and then runtime evidence from the actual Windows x64 CS:S listen server.
+The v0.7.1 base and v0.7.2 command/help/loadout changes are compile-verified. GitHub Actions run #27 passed with 0 errors and 220 warnings; runtime evidence from the actual Windows x64 CS:S listen server is still pending.
 
 ## 1. Verify the native buy HUD
 
