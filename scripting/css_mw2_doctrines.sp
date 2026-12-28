@@ -1580,6 +1580,9 @@ void ShowPerksMenu(int client)
         IntToString(tier, info, sizeof(info));
         menu.AddItem(info, label, tier <= unlocked ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
     }
+    if (role == Role_Engineer && unlocked >= 1)
+        menu.AddItem("free_sentry", "BATTLE ENGINEER FREE SENTRY BEACON | 45s cooldown");
+
     if (role == Role_Engineer)
     {
         char ammoLabel[96];
@@ -1647,6 +1650,8 @@ public int MenuHandler_Perks(Menu menu, MenuAction action, int client, int item)
             RefillEngineerTeamAmmo(client);
         else if (StrEqual(info, "dispenser", false))
             DeployEngineerDispenser(client);
+        else if (StrEqual(info, "free_sentry", false))
+            ActivateEngineerFreeSentry(client);
         else
             UseSupportTier(client, StringToInt(info));
     }
@@ -2350,6 +2355,31 @@ void AwardWarCredits(int client, int amount)
     else
     {
         PrintToChat(client, "\x04[MW2]\x01 +%d War Credit(s). Total: %d.", amount, g_iWarCredits[client][role]);
+    }
+}
+
+void ActivateEngineerFreeSentry(int client)
+{
+    if (!IsValidClient(client, true) || GetClientRole(client) != Role_Engineer
+        || g_iDoctrine[client] != Doctrine_Support
+        || GetSupportTierForCredits(g_iWarCredits[client][Role_Engineer]) < 1)
+        return;
+    float now = GetGameTime();
+    if (now < g_fSupportCooldown[client])
+    {
+        PrintToChat(client, "\x04[MW2]\x01 Engineer ability cooling down: %.0f seconds.", g_fSupportCooldown[client] - now);
+        return;
+    }
+    float point[3];
+    if (!GetCrosshairGroundPoint(client, point))
+    {
+        PrintToChat(client, "\x04[MW2]\x01 Aim at a visible ground surface to deploy the free sentry beacon.");
+        return;
+    }
+    if (StartStationaryAPCSentry(client, point, false))
+    {
+        g_fSupportCooldown[client] = now + SUPPORT_COOLDOWN;
+        PrintToChatAll("\x04[MW2]\x03 %N\x01 deployed a free Battle Engineer sentry beacon!", client);
     }
 }
 
@@ -5026,7 +5056,7 @@ void ApplyManagedBlastAtPoint(int ownerUserId, int team, const float point[3], f
         if (!IsValidClient(owner)) owner = 0;
         SDKHooks_TakeDamage(victim, 0, owner, scaled, DMG_BLAST);
         if (incendiary)
-            IgniteEntity(victim, 3.0);
+            IgniteEntity(victim, 5.0);
     }
 }
 
@@ -5833,7 +5863,7 @@ public Action Timer_ManagedZones(Handle timer)
             }
             else if (g_iManagedZoneType[zone] == ZONE_INCENDIARY && GetClientTeam(client) != g_iManagedZoneTeam[zone])
             {
-                IgniteEntity(client, 2.0);
+                IgniteEntity(client, 4.0);
                 SDKHooks_TakeDamage(client, owner, owner, 9.0, DMG_BURN);
             }
         }
@@ -6664,9 +6694,9 @@ bool ActivateManagedBotSupport(int bot, int role)
         }
         case Role_Pyro:
         {
-            if (!CreateManagedZone(ZONE_INCENDIARY, GetClientUserId(bot), GetClientTeam(bot), point, 220.0, 5.0))
+            if (!CreateManagedZone(ZONE_INCENDIARY, GetClientUserId(bot), GetClientTeam(bot), point, 220.0, 7.0))
                 return false;
-            IgniteEnemiesInRadius(bot, point, 220.0, 3.0);
+            IgniteEnemiesInRadius(bot, point, 220.0, 5.0);
         }
         case Role_Sniper:
         {
