@@ -590,6 +590,28 @@ int Market_FindWeaponIdByClass(const char[] classname)
     strcopy(normalized, sizeof(normalized), classname);
     ReplaceString(normalized, sizeof(normalized), "weapon_", "", false);
 
+    // Legacy CS:S buy aliases are translated locally rather than calling
+    // the CSTRIKE GetTranslatedWeaponAlias signature.
+    if (StrEqual(normalized, "cv47", false)) strcopy(normalized, sizeof(normalized), "ak47");
+    else if (StrEqual(normalized, "defender", false)) strcopy(normalized, sizeof(normalized), "galil");
+    else if (StrEqual(normalized, "krieg552", false)) strcopy(normalized, sizeof(normalized), "sg552");
+    else if (StrEqual(normalized, "magnum", false)) strcopy(normalized, sizeof(normalized), "awp");
+    else if (StrEqual(normalized, "d3au1", false)) strcopy(normalized, sizeof(normalized), "g3sg1");
+    else if (StrEqual(normalized, "clarion", false)) strcopy(normalized, sizeof(normalized), "famas");
+    else if (StrEqual(normalized, "bullpup", false)) strcopy(normalized, sizeof(normalized), "aug");
+    else if (StrEqual(normalized, "krieg550", false)) strcopy(normalized, sizeof(normalized), "sg550");
+    else if (StrEqual(normalized, "9x19mm", false)) strcopy(normalized, sizeof(normalized), "glock");
+    else if (StrEqual(normalized, "km45", false)) strcopy(normalized, sizeof(normalized), "usp");
+    else if (StrEqual(normalized, "228compact", false)) strcopy(normalized, sizeof(normalized), "p228");
+    else if (StrEqual(normalized, "nighthawk", false)) strcopy(normalized, sizeof(normalized), "deagle");
+    else if (StrEqual(normalized, "elites", false)) strcopy(normalized, sizeof(normalized), "elite");
+    else if (StrEqual(normalized, "fn57", false)) strcopy(normalized, sizeof(normalized), "fiveseven");
+    else if (StrEqual(normalized, "12gauge", false)) strcopy(normalized, sizeof(normalized), "m3");
+    else if (StrEqual(normalized, "autoshotgun", false)) strcopy(normalized, sizeof(normalized), "xm1014");
+    else if (StrEqual(normalized, "mp", false)) strcopy(normalized, sizeof(normalized), "tmp");
+    else if (StrEqual(normalized, "smg", false) || StrEqual(normalized, "mp5", false)) strcopy(normalized, sizeof(normalized), "mp5navy");
+    else if (StrEqual(normalized, "c90", false)) strcopy(normalized, sizeof(normalized), "p90");
+
     for (int i = 0; i < MARKET_WEAPON_COUNT; i++)
     {
         if (StrEqual(classname, g_sMarketWeaponClass[i], false))
