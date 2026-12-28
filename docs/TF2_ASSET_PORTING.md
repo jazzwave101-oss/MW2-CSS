@@ -19,7 +19,7 @@ The plugin recreates a Level 3 sentry with:
 - 16-damage minigun shots at a 0.10-second interval.
 - Finite shell and rocket ammunition; rockets deal 100 damage with a 180-unit radius on a three-second cadence.
 - The local TF2 `sentry3.mdl` visual is selected when present; the HL2 floor turret remains the fallback.
-- The controller writes TF2 model pose parameters `aim_pitch` and `aim_yaw`, and requests `idle_off`, `fire`, `fire_empty` and `fire_rocket`. Animation changes are state-aware; the rocket-launch sequence is briefly protected from being overwritten by the next minigun tick.
+- The controller writes TF2 model pose parameters `aim_pitch` and `aim_yaw` while keeping the model's base upright. It now holds the stable `idle_off` sequence: the imported full-model firing sequences were disabled after they caused unstable prop motion in CS:S. Firing remains visible through hitscan damage, the tracer and stock M249 audio.
 - The minigun uses CS:S hitscan bullet damage (`DMG_BULLET`) with a beam tracer and the stock M249 firing sample. Rocket visuals use the stock CS:S HE grenade world model by default; the SourcePawn payload controller supplies the movement, blast radius/damage and stock HE explosion sample. Friendly bullet or knife hits service an allied sentry: each accepted hit restores up to 40 shells, 8 rockets and 45 health (capped at 216) for $300. A short hit cooldown prevents repeated service from one continuous hit event.
 
 It is still a SourcePawn-managed prop rather than TF2's native `obj_sentrygun`. The current pass does not yet use TF2's original wrench animation/metal system, alternate muzzle attachment origins, Wrangler shield or sapper states. Rocket visuals currently use the existing managed projectile system.
@@ -78,7 +78,7 @@ The TF2 Skeleton source was audited as a reference, but playable Skeleton NPCs a
 
 ## v0.7.5-dev4 sentry audio and animation refinement
 
-- Confirmed that the supplied Level 3 model contains the `fire_empty` sequence in addition to `idle_off`, `fire` and `fire_rocket`.
+- The supplied Level 3 model contains `fire_empty`, `idle_off`, `fire` and `fire_rocket`; only `idle_off` is now requested by the CS:S controller because the firing sequences can move the entire prop unstably.
 - The controller now returns to `idle_off` while acquiring a target or lacking a visible target, uses `fire_empty` after shell ammunition is exhausted, and briefly protects the rocket firing animation from immediate overwrite.
 - The minigun remains a CS:S hitscan bullet with a beam tracer and now uses the stock `weapons/m249/m249-1.wav` sound.
 - The sentry rocket uses the stock CS:S HE grenade world model by default and keeps the managed scripted trajectory/damage. Its impact plays `weapons/hegrenade/explode5.wav`.
@@ -93,3 +93,9 @@ The TF2 Skeleton source was audited as a reference, but playable Skeleton NPCs a
 - The new uploaded RAR contains 60 VMTs and 79 VTFs. Its materials were one directory too high relative to `$basetexture` paths, so they are now placed under `materials/models/buildables/`. TF2 cloak/building-invisibility proxies were removed, and missing external lightwarp/normal references use included TF2 textures.
 - The corrected local asset ZIP contains 87 MDL files plus VVD/VTX/PHY companions, all 60 VMTs and 79 VTFs. Texture reference validation found no missing VTF references in the adapted VMTs.
 - This implementation remains a SourcePawn simulation, not TF2's native building entity. Compile success still requires live CS:S testing for firing, rotation, sequence playback and material rendering.
+
+## v0.7.5-dev6 sentry stability and life-persistent progression
+
+- Keep both Level 3 and field sentry prop roots level; TF2 sentry visuals aim through `aim_pitch` / `aim_yaw` pose parameters, while non-TF2 fallback turrets rotate in yaw only.
+- Stop requesting the imported TF2 firing sequences (`fire`, `fire_empty`, `fire_rocket`) in CS:S. The stable idle pose remains, while bullet damage, tracers and sounds communicate firing.
+- Death no longer halves Conventional progress or clears unused War Machine shells. Reward stock and Support War Credits also remain; short-lived combat effects and per-life support grenade reserves still follow their existing death cleanup.

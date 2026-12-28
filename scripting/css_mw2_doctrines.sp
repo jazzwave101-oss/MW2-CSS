@@ -12,7 +12,7 @@
  *   - Team-restricted role and doctrine selection.
  *   - Conventional killstreak progression (3 / 5 / 7 / 10 kills by default).
  *   - Support War Credit progression (free / 3 / 6 / 10 credits).
- *   - Per-role stock and per-life killstreak tracking.
+ *   - Per-role reward stock and killstreak progression retained across lives.
  *   - Bombsite target menus on de_ maps when func_bomb_target entities exist.
  *   - Crosshair-to-ground targeting on hostage maps and as a general fallback.
  *   - Native CS:S stat modifier backend (no TF2Attributes dependency).
@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.5-dev5"
+#define PLUGIN_VERSION "0.7.5-dev6"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -115,10 +115,6 @@
 #define AIR_ASSET_INTERVAL 0.05
 
 #define SENTRY_ANIM_IDLE 0
-#define SENTRY_ANIM_FIRE 1
-#define SENTRY_ANIM_EMPTY 2
-#define SENTRY_ANIM_ROCKET 3
-#define SENTRY_ROCKET_ANIM_LOCK 0.45
 #define SENTRY_BASIC_INTERVAL 0.10
 #define SENTRY_BASIC_SWEEP 65.0
 
@@ -279,7 +275,7 @@ int g_iOriginalLimitTeams;
 
 int g_iRole[MAXPLAYERS + 1];
 int g_iDoctrine[MAXPLAYERS + 1];
-float g_fKillProgress[MAXPLAYERS + 1]; // fractional kill progress; every death halves the current value
+float g_fKillProgress[MAXPLAYERS + 1]; // fractional Conventional progress; preserved across deaths
 int g_iRewardStock[MAXPLAYERS + 1][ROLE_COUNT][REWARD_SLOTS];
 int g_iWarCredits[MAXPLAYERS + 1][ROLE_COUNT];
 int g_iHERemaining[MAXPLAYERS + 1];
@@ -375,7 +371,6 @@ int g_iManagedAssetSentryTarget[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAssetTF2SentryVisual[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAssetAnimationWarned[MW2_MAX_ASSET_ENTS];
 int g_iManagedAssetSentryAnimation[MW2_MAX_ASSET_ENTS];
-float g_fManagedAssetSentryAnimLockUntil[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAssetSentryRocketPayload[MW2_MAX_ASSET_ENTS];
 Handle g_hManagedAssetTimer;
 bool g_bPendingSupportAPCTarget[MAXPLAYERS + 1];
@@ -1477,7 +1472,7 @@ void ShowKillstreakMenu(int client)
     char roleName[48], title[128], progress[16];
     GetRoleName(role, roleName, sizeof(roleName));
     FormatKillProgress(g_fKillProgress[client], progress, sizeof(progress));
-    Format(title, sizeof(title), "%s CONVENTIONAL KILLSTREAKS\nProgress: %s kills (death loses half)", roleName, progress);
+    Format(title, sizeof(title), "%s CONVENTIONAL KILLSTREAKS\nProgress: %s kills (retained after death)", roleName, progress);
     Menu menu = new Menu(MenuHandler_Killstreak);
     menu.SetTitle(title);
 
@@ -2228,7 +2223,7 @@ void AwardConventionalKill(int client)
     }
     char progress[16];
     FormatKillProgress(g_fKillProgress[client], progress, sizeof(progress));
-    PrintToChat(client, "\x04[MW2]\x01 Killstreak progress: %s kills (half progress survives death).", progress);
+    PrintToChat(client, "\x04[MW2]\x01 Killstreak progress: %s kills (progress retained across lives).", progress);
 }
 
 void AwardWarCredits(int client, int amount)
@@ -2694,9 +2689,9 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
     int attacker = GetClientOfUserId(event.GetInt("attacker"));
     if (IsValidClient(victim))
     {
-        CreateTimer(0.10, Timer_ResetKillStreakAfterDeath, GetClientUserId(victim), TIMER_FLAG_NO_MAPCHANGE);
+        // Conventional progress, reward stock, Support credits and unused War Machine shells
+        // intentionally survive death. Only temporary/per-life combat effects are cleared.
         g_iHERemaining[victim] = 0;
-        g_iWarMachineAmmo[victim] = 0;
         g_bHeavyArmorCacheActive[victim] = false;
         g_fDamageBoostUntil[victim] = 0.0;
         g_fSpeedBuffUntil[victim] = 0.0;
@@ -2715,14 +2710,6 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
         AwardAssistCredits(victim, attacker);
     }
     ClearDamageForVictim(victim);
-}
-
-public Action Timer_ResetKillStreakAfterDeath(Handle timer, any userId)
-{
-    int client = GetClientOfUserId(userId);
-    if (IsValidClient(client) && !g_bRoundEnding)
-        g_fKillProgress[client] *= 0.5; // every death halves the exact remaining fractional progress
-    return Plugin_Stop;
 }
 
 public Action Timer_ClearRoundEndingFlag(Handle timer)
@@ -3451,8 +3438,7 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
         g_bManagedAssetTF2SentryVisual[entity] = (type == Asset_Sentry && StrEqual(modelPath, "models/buildables/sentry3.mdl", false));
         g_bManagedAssetAnimationWarned[entity] = false;
         g_iManagedAssetSentryAnimation[entity] = -1;
-        g_fManagedAssetSentryAnimLockUntil[entity] = 0.0;
-        g_bManagedAssetSentryRocketPayload[entity] = false;
+            g_bManagedAssetSentryRocketPayload[entity] = false;
         g_fManagedAssetSentryBaseYaw[entity] = angles[1];
         g_fManagedAssetSentryYaw[entity] = angles[1];
         g_fManagedAssetSentryPitch[entity] = 0.0;
@@ -3476,44 +3462,26 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
     return entity;
 }
 
-void SetTF2SentryAnimation(int entity, const char[] sequence, bool restart = false)
+void SetTF2SentryAnimation(int entity, const char[] sequence)
 {
+    // The imported TF2 firing sequences contain unstable full-prop motion in CS:S.
+    // Keep the stable idle pose; scripted hitscan, sound and tracers show firing.
     if (entity <= MaxClients || entity >= MW2_MAX_ASSET_ENTS
-        || !g_bManagedAssetTF2SentryVisual[entity] || !IsValidEntity(entity))
+        || !g_bManagedAssetTF2SentryVisual[entity] || !IsValidEntity(entity)
+        || !StrEqual(sequence, "idle_off", false))
+        return;
+    if (g_iManagedAssetSentryAnimation[entity] == SENTRY_ANIM_IDLE)
         return;
 
-    int animation = -1;
-    if (StrEqual(sequence, "idle_off"))
-        animation = SENTRY_ANIM_IDLE;
-    else if (StrEqual(sequence, "fire"))
-        animation = SENTRY_ANIM_FIRE;
-    else if (StrEqual(sequence, "fire_empty"))
-        animation = SENTRY_ANIM_EMPTY;
-    else if (StrEqual(sequence, "fire_rocket"))
-        animation = SENTRY_ANIM_ROCKET;
-
-    if (animation < 0)
-        return;
-
-    float now = GetGameTime();
-    // Preserve the rocket muzzle sequence briefly. The minigun animation is
-    // changed only on state transitions, not reset on every bullet tick.
-    if (animation != SENTRY_ANIM_ROCKET && now < g_fManagedAssetSentryAnimLockUntil[entity])
-        return;
-    if (!restart && g_iManagedAssetSentryAnimation[entity] == animation)
-        return;
-
-    SetVariantString(sequence);
+    SetVariantString("idle_off");
     bool accepted = AcceptEntityInput(entity, "SetAnimation");
     if (!accepted && !g_bManagedAssetAnimationWarned[entity])
     {
-        LogError("[CSS-MW2] Entity %d rejected sentry SetAnimation input '%s'. Check models/buildables/sentry3.mdl.", entity, sequence);
+        LogError("[CSS-MW2] Entity %d rejected sentry SetAnimation input 'idle_off'. Check models/buildables/sentry3.mdl.", entity);
         g_bManagedAssetAnimationWarned[entity] = true;
     }
     if (accepted)
-        g_iManagedAssetSentryAnimation[entity] = animation;
-    if (animation == SENTRY_ANIM_ROCKET)
-        g_fManagedAssetSentryAnimLockUntil[entity] = now + SENTRY_ROCKET_ANIM_LOCK;
+        g_iManagedAssetSentryAnimation[entity] = SENTRY_ANIM_IDLE;
 }
 
 void SetManagedAssetTint(int entity, int team)
@@ -3638,7 +3606,6 @@ void RemoveManagedAsset(int entity)
     g_iManagedAssetSentryRocketAmmo[entity] = 0;
     g_fManagedAssetSentryNextService[entity] = 0.0;
     g_iManagedAssetSentryAnimation[entity] = -1;
-    g_fManagedAssetSentryAnimLockUntil[entity] = 0.0;
     g_bManagedAssetSentryRocketPayload[entity] = false;
     if (IsValidEntity(entity))
         RemoveEntity(entity);
@@ -4231,7 +4198,6 @@ void LaunchLevel3SentryRocket(int entity, const float start[3], const float targ
 
     g_iManagedAssetSentryRocketAmmo[entity]--;
     g_fManagedAssetSentryNextRocket[entity] = now + g_cvSentry3RocketInterval.FloatValue;
-    SetTF2SentryAnimation(entity, "fire_rocket", true);
 }
 
 void TickLevel3Sentry(int entity, float now)
@@ -4293,11 +4259,12 @@ void TickLevel3Sentry(int entity, float now)
     g_fManagedAssetSentryPitch[entity] += pitchDifference;
 
     float sentryAngles[3];
-    if (g_bTF2SentryModelActive && HasEntProp(entity, Prop_Send, "m_flPoseParameter")
+    if (g_bManagedAssetTF2SentryVisual[entity]
+        && HasEntProp(entity, Prop_Send, "m_flPoseParameter")
         && GetEntPropArraySize(entity, Prop_Send, "m_flPoseParameter") >= 2)
     {
-        // The inspected TF2 sentry3.mdl exposes aim_pitch at pose index 0
-        // (-50..50) and aim_yaw at pose index 1 (-180..180, looping).
+        // Keep the model upright and drive the TF2 head through aim_pitch (0)
+        // and aim_yaw (1), leaving the base at its deployment orientation.
         float relativeYaw = NormalizeSentryAngle(
             g_fManagedAssetSentryYaw[entity] - g_fManagedAssetSentryBaseYaw[entity]);
         float pitchValue = (g_fManagedAssetSentryPitch[entity] + 50.0) / 100.0;
@@ -4310,7 +4277,8 @@ void TickLevel3Sentry(int entity, float now)
     }
     else
     {
-        sentryAngles[0] = g_fManagedAssetSentryPitch[entity];
+        // Fallback turrets rotate in yaw only; never pitch the whole prop.
+        sentryAngles[0] = 0.0;
         sentryAngles[1] = g_fManagedAssetSentryYaw[entity];
         sentryAngles[2] = 0.0;
     }
@@ -4340,7 +4308,6 @@ void TickLevel3Sentry(int entity, float now)
         // independent of TF2's custom projectile/entity classes.
         SDKHooks_TakeDamage(target, entity, owner, g_cvSentry3BulletDamage.FloatValue, DMG_BULLET);
         g_iManagedAssetSentryShellAmmo[entity]--;
-        SetTF2SentryAnimation(entity, "fire");
         EmitSoundToAll("weapons/m249/m249-1.wav", entity, SNDCHAN_WEAPON,
             SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.75, SNDPITCH_NORMAL);
 
@@ -4364,7 +4331,6 @@ void TickLevel3Sentry(int entity, float now)
     else if (g_iManagedAssetSentryShellAmmo[entity] <= 0)
     {
         // This sequence is present in the supplied sentry3.mdl.
-        SetTF2SentryAnimation(entity, "fire_empty");
     }
 
     LaunchLevel3SentryRocket(entity, start, targetPosition, now);
@@ -4432,7 +4398,8 @@ void TickBasicSentry(int entity, float now)
     }
     else
     {
-        turretAngles[0] = g_fManagedAssetSentryPitch[entity];
+        // Fallback props may track in yaw only; never tip the complete turret.
+        turretAngles[0] = 0.0;
         turretAngles[1] = g_fManagedAssetSentryYaw[entity];
         turretAngles[2] = 0.0;
     }
@@ -4450,7 +4417,6 @@ void TickBasicSentry(int entity, float now)
         SetTF2SentryAnimation(entity, "idle_off");
         return;
     }
-    SetTF2SentryAnimation(entity, "fire");
     if (now < g_fManagedAssetNextAttack[entity]) return;
 
     int owner = GetClientOfUserId(g_iManagedAssetOwnerUserId[entity]);

@@ -17,7 +17,7 @@ The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`, 
 - **Rifle damage:** the Support Sniper damage bonus now applies to assault rifles and automatic sniper rifles; the AWP and Scout are excluded.
 - **Progression and bot AI:** kill progress, Support War Credits and automated bot reward use remain. Ordinary bots are still excluded from the fourth reinforcement reward to avoid recursive squad creation.
 
-## v0.7.5 vehicle, asset and agent pass
+## v0.7.5 vehicle, asset, agent and sentry-stability pass
 
 - **Sentry model paths:** TF2 Level 3 sentry uses `sm_cssmw2_model_sentry`; the basic field turret now has its own `sm_cssmw2_model_turret` path. `!mw2_assetdiag` reports each local model path and its precache index.
 - **Hunter-Killer:** now launches an orange managed missile payload and applies damage at impact. A delayed visual-beam fallback keeps the strike functional if its missile model is missing.
@@ -31,7 +31,7 @@ The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`, 
 ## Preserved gameplay systems
 
 - `!ks` opens Conventional killstreaks or Support perks; `!perks` remains an alias.
-- Conventional kill progress and reward stock, Support War Credits, team role mapping and doctrine abilities remain.
+- Conventional kill progress, earned reward stock and unused War Machine shells now persist across deaths; Support War Credits also remain. Team role mapping and doctrine abilities remain.
 - Scout War Machine uses M1 to fire five explosive shells on a 0.65-second cooldown.
 - The TF2-inspired Level 3 sentry controller, hit-based servicing, Engineer dispenser, APC, Helicopter and Gunship systems remain.
 - Managed reinforcements keep their role visuals, 300 HP, doctrine selection and expiry behavior, but do not receive forced firearms or grenade loadouts.
