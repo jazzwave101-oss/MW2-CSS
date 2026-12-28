@@ -3305,6 +3305,7 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
         g_iManagedAssetSentryShellAmmo[entity] = 0;
         g_iManagedAssetSentryRocketAmmo[entity] = 0;
         g_fManagedAssetSentryNextRocket[entity] = 0.0;
+        g_fManagedAssetSentryNextService[entity] = 0.0;
         g_fManagedAssetSentryBaseYaw[entity] = angles[1];
         g_fManagedAssetSentryYaw[entity] = angles[1];
         g_fManagedAssetSentryPitch[entity] = 0.0;
@@ -3328,6 +3329,15 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
     return entity;
 }
 
+void SetTF2SentryAnimation(int entity, const char[] sequence)
+{
+    if (!g_bTF2SentryModelActive || entity <= MaxClients || !IsValidEntity(entity))
+        return;
+
+    SetVariantString(sequence);
+    AcceptEntityInput(entity, "SetAnimation");
+}
+
 void SetManagedAssetTint(int entity, int team)
 {
     if (!g_cvAssetTeamTint.BoolValue)
@@ -3343,19 +3353,80 @@ void SetManagedAssetTint(int entity, int team)
         SetEntityRenderColor(entity, 255, 255, 255, 255);
 }
 
+void ServiceManagedSentry(int entity, int client)
+{
+    if (entity <= MaxClients || entity >= MW2_MAX_ASSET_ENTS
+        || !g_bManagedAsset[entity] || g_iManagedAssetType[entity] != Asset_Sentry
+        || g_iManagedAssetSentryLevel[entity] < 3 || !IsValidClient(client, true))
+        return;
+
+    float now = GetGameTime();
+    if (now < g_fManagedAssetSentryNextService[entity])
+        return;
+    g_fManagedAssetSentryNextService[entity] = now + 0.75;
+
+    int maxShells = g_cvSentry3ShellAmmo.IntValue;
+    int maxRockets = g_cvSentry3RocketAmmo.IntValue;
+    int oldShells = g_iManagedAssetSentryShellAmmo[entity];
+    int oldRockets = g_iManagedAssetSentryRocketAmmo[entity];
+    float oldHealth = g_fManagedAssetHealth[entity];
+    bool needsService = oldShells < maxShells || oldRockets < maxRockets || oldHealth < 216.0;
+    if (!needsService)
+        return;
+
+    Market_InitializeClient(client);
+    int cost = g_cvSentry3RearmCost.IntValue;
+    int cash = Market_GetCash(client);
+    if (cash < cost)
+    {
+        PrintToChat(client, "\x04[MW2 Sentry]\x01 Sentry service costs $%d; your balance is $%d. Hit it again after earning more cash.",
+            cost, cash);
+        return;
+    }
+
+    g_iManagedAssetSentryShellAmmo[entity] = MinInt(maxShells,
+        oldShells + g_cvSentry3RearmShells.IntValue);
+    g_iManagedAssetSentryRocketAmmo[entity] = MinInt(maxRockets,
+        oldRockets + g_cvSentry3RearmRockets.IntValue);
+    g_fManagedAssetHealth[entity] = (oldHealth + 45.0 > 216.0) ? 216.0 : oldHealth + 45.0;
+    if (HasEntProp(entity, Prop_Data, "m_iHealth"))
+        SetEntProp(entity, Prop_Data, "m_iHealth", RoundToCeil(g_fManagedAssetHealth[entity]));
+
+    Market_SetCash(client, cash - cost);
+    PrintToChat(client, "\x04[MW2 Sentry]\x01 Sentry serviced by your hit: %d/%d shells, %d/%d rockets, %.0f/216 HP. Paid $%d.",
+        g_iManagedAssetSentryShellAmmo[entity], maxShells,
+        g_iManagedAssetSentryRocketAmmo[entity], maxRockets,
+        g_fManagedAssetHealth[entity], cost);
+}
+
 public Action OnManagedAssetTakeDamage(int entity, int &attacker, int &inflictor, float &damage, int &damagetype)
 {
     if (entity <= MaxClients || entity >= MW2_MAX_ASSET_ENTS || !g_bManagedAsset[entity] || damage <= 0.0)
         return Plugin_Continue;
 
-    // Aircraft, APCs and in-flight payloads are deliberately vulnerable to
-    // rifle/pistol bullets and shotgun pellets. Their own team cannot destroy
-    // its support assets, even on servers with mp_friendlyfire enabled.
-    if ((damagetype & (DMG_BULLET | DMG_BUCKSHOT)) == 0)
-        return Plugin_Continue;
-    if (attacker > 0 && attacker <= MaxClients && IsClientInGame(attacker)
+    int type = g_iManagedAssetType[entity];
+    bool bulletHit = (damagetype & (DMG_BULLET | DMG_BUCKSHOT)) != 0;
+    bool serviceHit = (damagetype & (DMG_BULLET | DMG_BUCKSHOT | DMG_SLASH | DMG_CLUB)) != 0;
+
+    // Friendly weapon hits on a Level 3 sentry are its new wrench interaction:
+    // bullets ("ammo") and knife swings both rearm and repair it.
+    if (type == Asset_Sentry && serviceHit
+        && attacker > 0 && attacker <= MaxClients && IsClientInGame(attacker)
+        && GetClientTeam(attacker) == g_iManagedAssetTeam[entity])
+    {
+        damage = 0.0;
+        ServiceManagedSentry(entity, attacker);
+        return Plugin_Changed;
+    }
+
+    // Other managed structures ignore friendly small-arms fire.
+    if (bulletHit && attacker > 0 && attacker <= MaxClients && IsClientInGame(attacker)
         && GetClientTeam(attacker) == g_iManagedAssetTeam[entity])
         return Plugin_Handled;
+
+    // Aircraft, APCs, sentries and dispensers are vulnerable to enemy bullets.
+    if (!bulletHit)
+        return Plugin_Continue;
 
     g_fManagedAssetHealth[entity] -= damage;
     if (HasEntProp(entity, Prop_Data, "m_iHealth"))
@@ -3366,12 +3437,13 @@ public Action OnManagedAssetTakeDamage(int entity, int &attacker, int &inflictor
     damage = 0.0;
     if (g_fManagedAssetHealth[entity] <= 0.0)
     {
-        int type = g_iManagedAssetType[entity];
         int shooter = attacker;
         if (type == Asset_APC)
             PrintToChatAll("\x04[MW2]\x01 An APC convoy vehicle was destroyed by small-arms fire!");
         else if (type == Asset_Sentry)
-            PrintToChatAll("\x04[MW2]\x01 An Engineer floor turret was destroyed!");
+            PrintToChatAll("\x04[MW2]\x01 An Engineer Level 3 sentry was destroyed!");
+        else if (type == Asset_Dispenser)
+            PrintToChatAll("\x04[MW2]\x01 An Engineer dispenser was destroyed!");
         else if (type == Asset_Chopper || type == Asset_Gunship)
             PrintToChatAll("\x04[MW2]\x01 An enemy aircraft was shot down!");
         else
@@ -3394,6 +3466,7 @@ void RemoveManagedAsset(int entity)
     g_iManagedAssetSentryLevel[entity] = 0;
     g_iManagedAssetSentryShellAmmo[entity] = 0;
     g_iManagedAssetSentryRocketAmmo[entity] = 0;
+    g_fManagedAssetSentryNextService[entity] = 0.0;
     if (IsValidEntity(entity))
         RemoveEntity(entity);
 }
@@ -3881,6 +3954,7 @@ void LaunchLevel3SentryRocket(int entity, const float start[3], const float targ
 
     g_iManagedAssetSentryRocketAmmo[entity]--;
     g_fManagedAssetSentryNextRocket[entity] = now + g_cvSentry3RocketInterval.FloatValue;
+    SetTF2SentryAnimation(entity, "fire_rocket");
 }
 
 void TickLevel3Sentry(int entity, float now)
@@ -3941,9 +4015,27 @@ void TickLevel3Sentry(int entity, float now)
     g_fManagedAssetSentryPitch[entity] += pitchDifference;
 
     float sentryAngles[3];
-    sentryAngles[0] = g_fManagedAssetSentryPitch[entity];
-    sentryAngles[1] = g_fManagedAssetSentryYaw[entity];
-    sentryAngles[2] = 0.0;
+    if (g_bTF2SentryModelActive && HasEntProp(entity, Prop_Send, "m_flPoseParameter")
+        && GetEntPropArraySize(entity, Prop_Send, "m_flPoseParameter") >= 2)
+    {
+        // The inspected TF2 sentry3.mdl exposes aim_pitch at pose index 0
+        // (-50..50) and aim_yaw at pose index 1 (-180..180, looping).
+        float relativeYaw = NormalizeSentryAngle(
+            g_fManagedAssetSentryYaw[entity] - g_fManagedAssetSentryBaseYaw[entity]);
+        float pitchValue = (g_fManagedAssetSentryPitch[entity] + 50.0) / 100.0;
+        float yawValue = (relativeYaw + 180.0) / 360.0;
+        SetEntPropFloat(entity, Prop_Send, "m_flPoseParameter", pitchValue, 0);
+        SetEntPropFloat(entity, Prop_Send, "m_flPoseParameter", yawValue, 1);
+        sentryAngles[0] = 0.0;
+        sentryAngles[1] = g_fManagedAssetSentryBaseYaw[entity];
+        sentryAngles[2] = 0.0;
+    }
+    else
+    {
+        sentryAngles[0] = g_fManagedAssetSentryPitch[entity];
+        sentryAngles[1] = g_fManagedAssetSentryYaw[entity];
+        sentryAngles[2] = 0.0;
+    }
     TeleportEntity(entity, NULL_VECTOR, sentryAngles, NULL_VECTOR);
 
     if (!hasTarget)
@@ -3962,6 +4054,7 @@ void TickLevel3Sentry(int entity, float now)
     {
         SDKHooks_TakeDamage(target, entity, owner, g_cvSentry3BulletDamage.FloatValue, DMG_BULLET);
         g_iManagedAssetSentryShellAmmo[entity]--;
+        SetTF2SentryAnimation(entity, "fire");
 
         if (g_iAPCTracerSprite > 0)
         {
@@ -4659,6 +4752,7 @@ bool StartStationaryAPCSentry(int owner, const float target[3], bool level3)
     if (level3)
     {
         g_iManagedAssetSentryLevel[sentry] = 3;
+        SetTF2SentryAnimation(sentry, "idle_off");
         g_iManagedAssetSentryShellAmmo[sentry] = g_cvSentry3ShellAmmo.IntValue;
         g_iManagedAssetSentryRocketAmmo[sentry] = g_cvSentry3RocketAmmo.IntValue;
         g_fManagedAssetSentryNextRocket[sentry] = GetGameTime() + 1.5;
