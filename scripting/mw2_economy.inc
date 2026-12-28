@@ -899,7 +899,7 @@ bool Market_RefillTeamAmmo(int client)
     if (!IsValidClient(client, true))
         return false;
 
-    if (GetClientRole(client) != Role_Engineer)
+    if (view_as<RoleType>(GetClientRole(client)) != Role_Engineer)
     {
         PrintToChat(client, "\x04[MW2 Market]\x01 Whole-team ammo resupply is an Engineer-only service.");
         return false;
