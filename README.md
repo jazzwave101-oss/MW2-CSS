@@ -28,7 +28,7 @@ See docs/V0.7.1_GAMEPLAY.md, docs/USER_TESTING_AND_ASSETS.md and CHANGELOG_v0.7.
 - Skeleton NPCs are out of current scope. Existing scripted APC, Helicopter and Gunship call-ins stay in place as vehicle support.
 - The TF2 Level 3 sentry controller still uses the fallback model until the user supplies the local TF2 sentry3 model and buildable materials.
 
-This branch's new SourcePawn changes still need CI compile and in-game verification. See CHANGELOG_v0.7.2-dev.md and docs/USER_TESTING_AND_ASSETS.md.
+The v0.7.2 SourcePawn compile passed in GitHub Actions run #27 with 0 errors and 220 warnings; listen-server gameplay verification is still pending. See CHANGELOG_v0.7.2-dev.md and docs/USER_TESTING_AND_ASSETS.md.
 
 ## Important distinction: local market versus worldwide demand
 
