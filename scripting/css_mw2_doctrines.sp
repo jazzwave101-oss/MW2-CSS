@@ -1050,20 +1050,20 @@ void GetSupportTierName(int role, int tier, char[] buffer, int maxlen)
     {
         switch (tier)
         {
-            case 1: strcopy(buffer, maxlen, "Fat Scout Shotguns");
-            case 2: strcopy(buffer, maxlen, "Explosive Shells");
-            case 3: strcopy(buffer, maxlen, "Heavy Armor");
-            case 4: strcopy(buffer, maxlen, "Explosive Volley");
+            case 1: strcopy(buffer, maxlen, "Fireproof Assault");
+            case 2: strcopy(buffer, maxlen, "Light Weight");
+            case 3: strcopy(buffer, maxlen, "Demolition Charge");
+            case 4: strcopy(buffer, maxlen, "Alien Invasion");
         }
     }
     else if (role == Role_Demoman)
     {
         switch (tier)
         {
-            case 1: strcopy(buffer, maxlen, "Demoknight Training");
-            case 2: strcopy(buffer, maxlen, "Light Weight");
-            case 3: strcopy(buffer, maxlen, "Full Armor");
-            case 4: strcopy(buffer, maxlen, "Demolition Charge");
+            case 1: strcopy(buffer, maxlen, "Grenade Carrier");
+            case 2: strcopy(buffer, maxlen, "Explosive Shells");
+            case 3: strcopy(buffer, maxlen, "Juggernaut");
+            case 4: strcopy(buffer, maxlen, "Explosive Volley");
         }
     }
     else if (role == Role_Engineer)
@@ -1116,10 +1116,10 @@ void GetSupportTierDescription(int role, int tier, char[] buffer, int maxlen)
     {
         switch (tier)
         {
-            case 1: strcopy(buffer, maxlen, "AWP hits deal 18% additional damage; earn $1000 for each enemy kill.");
-            case 2: strcopy(buffer, maxlen, "Raises AWP damage bonus to 30%; earn an additional $1500 at each round start.");
+            case 1: strcopy(buffer, maxlen, "All sniper rifles and assault rifles deal 18% additional damage; earn $1000 for each enemy kill.");
+            case 2: strcopy(buffer, maxlen, "Raises the bonus to 30% for all rifles; earn an additional $1500 at each round start.");
             case 3: strcopy(buffer, maxlen, "Hits with any weapon mark the target for your team for 10 seconds.");
-            case 4: strcopy(buffer, maxlen, "Use the perk menu to reveal nearby enemies with team-only 10-second markers.");
+            case 4: strcopy(buffer, maxlen, "Call a helicopter to patrol and provide area fire for 90 seconds; 180-second cooldown.");
         }
     }
     else if (role == Role_Medic)
@@ -1136,20 +1136,20 @@ void GetSupportTierDescription(int role, int tier, char[] buffer, int maxlen)
     {
         switch (tier)
         {
-            case 1: strcopy(buffer, maxlen, "Fat Scout uses native CS:S weapons; explosive rounds unlock at tier 2 for all firearms.");
-            case 2: strcopy(buffer, maxlen, "All firearm hits create one small blast per shot, not one blast per pellet or target.");
-            case 3: strcopy(buffer, maxlen, "150 HP and full armor; headshots deal normal body-shot damage without the headshot multiplier.");
-            case 4: strcopy(buffer, maxlen, "Use the perk menu to temporarily increase explosive-round splash damage.");
+            case 1: strcopy(buffer, maxlen, "Immune to fire damage and receive full armor while Support is active.");
+            case 2: strcopy(buffer, maxlen, "Move 10% faster.");
+            case 3: strcopy(buffer, maxlen, "Permanent while Support is selected: move 20% faster and take 20% less incoming damage.");
+            case 4: strcopy(buffer, maxlen, "Call a Combine Dropship over bombsite A/B or your crosshair point; it drops two SMG troops and two shotgun troops allied to T (180-second cooldown).");
         }
     }
     else if (role == Role_Demoman)
     {
         switch (tier)
         {
-            case 1: strcopy(buffer, maxlen, "Fall damage is negated.");
-            case 2: strcopy(buffer, maxlen, "Move 10% faster.");
-            case 3: strcopy(buffer, maxlen, "Spawns with full armor.");
-            case 4: strcopy(buffer, maxlen, "Use the perk menu to activate a short speed charge.");
+            case 1: strcopy(buffer, maxlen, "Carry a full HE, flashbang and smoke-grenade inventory.");
+            case 2: strcopy(buffer, maxlen, "All firearm hits create a larger, more damaging blast once per shot.");
+            case 3: strcopy(buffer, maxlen, "150 HP with headshot protection; no bonus armor.");
+            case 4: strcopy(buffer, maxlen, "Call a Combine Dropship to drop seven explosive barrels over a selected area (180-second cooldown; HL2 barrel model required for barrel visuals).");
         }
     }
     else if (role == Role_Engineer)
@@ -1168,8 +1168,8 @@ void GetSupportTierDescription(int role, int tier, char[] buffer, int maxlen)
         {
             case 1: strcopy(buffer, maxlen, "Gain a movement bonus only while holding an SMG.");
             case 2: strcopy(buffer, maxlen, "Adds a further 5% movement speed while using an SMG; Adrenaline Rush refills clip/reserve ammo and suppresses recoil/spread.");
-            case 3: strcopy(buffer, maxlen, "SMG hits announce the marked target to your team.");
-            case 4: strcopy(buffer, maxlen, "Use the perk menu for an 8-second SMG-only speed surge with reserve/clip refill and recoil/accuracy suppression.");
+            case 3: strcopy(buffer, maxlen, "Headshots deal normal body-shot damage; the headshot multiplier is negated.");
+            case 4: strcopy(buffer, maxlen, "Use the perk menu for an 8-second SMG-only speed surge with reserve/clip refill and recoil/accuracy suppression; also grants one mid-air jump.");
         }
     }
     else
