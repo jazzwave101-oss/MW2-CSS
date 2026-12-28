@@ -60,7 +60,7 @@ The v0.7.1 development branch contains a Level 3 combat controller:
 - 20 rockets with 100 damage / 180-unit blast radius and three-second launch cadence.
 - CS:S managed projectile collision, explosion and team filtering.
 
-It still uses the existing CS:S floor-turret model by default. It does not yet reproduce TF2's upgrade construction animation, pose-parameter turret head, alternating muzzle attachments, wrench-based ammo resupply, Wrangler control/shield, sapper disable states or original TF2 sound/particle assets.
+It still uses the existing CS:S floor-turret model by default. It now has an Engineer-only !sentryrearm action that restores 40 shells and 8 rockets for $300 near an allied sentry. It does not yet reproduce TF2's upgrade construction animation, pose-parameter turret head, alternating muzzle attachments, wrench animation/metal economy, Wrangler control/shield, sapper disable states or original TF2 sound/particle assets.
 
 ## What is needed from the local TF2 installation
 
