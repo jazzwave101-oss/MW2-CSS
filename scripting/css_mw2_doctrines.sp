@@ -1214,6 +1214,16 @@ public Action Cmd_Killstreak(int client, int args)
 
     char arg[24];
     GetCmdArg(1, arg, sizeof(arg));
+    if (StrEqual(arg, "ammo", false) || StrEqual(arg, "resupply", false))
+    {
+        Market_RefillTeamAmmo(client);
+        return Plugin_Handled;
+    }
+    if (StrEqual(arg, "dispenser", false))
+    {
+        DeployEngineerDispenser(client);
+        return Plugin_Handled;
+    }
     int selection = StringToInt(arg);
     if (selection < 1 || selection > REWARD_SLOTS)
     {
@@ -1406,6 +1416,17 @@ void ShowKillstreakMenu(int client)
         IntToString(slot, info, sizeof(info));
         menu.AddItem(info, label, g_iRewardStock[client][role][slot] > 0 ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
     }
+    char ammoInfo[24], ammoLabel[96];
+    strcopy(ammoInfo, sizeof(ammoInfo), "team_ammo");
+    Format(ammoLabel, sizeof(ammoLabel), "TEAM AMMO RESUPPLY | $%d | all living teammates", Market_GetTeamAmmoCost());
+    menu.AddItem(ammoInfo, ammoLabel);
+
+    if (role == Role_Engineer)
+    {
+        char dispenserLabel[96];
+        Format(dispenserLabel, sizeof(dispenserLabel), "Deploy LEVEL 3 DISPENSER | $%d", g_cvDispenserDeployCost.IntValue);
+        menu.AddItem("dispenser", dispenserLabel);
+    }
     menu.ExitButton = true;
     menu.Display(client, MENU_TIME_FOREVER);
 }
@@ -1414,9 +1435,14 @@ public int MenuHandler_Killstreak(Menu menu, MenuAction action, int client, int 
 {
     if (action == MenuAction_Select && IsValidClient(client))
     {
-        char info[8];
+        char info[24];
         menu.GetItem(item, info, sizeof(info));
-        UseKillstreak(client, StringToInt(info), "");
+        if (StrEqual(info, "team_ammo", false))
+            Market_RefillTeamAmmo(client);
+        else if (StrEqual(info, "dispenser", false))
+            DeployEngineerDispenser(client);
+        else
+            UseKillstreak(client, StringToInt(info), "");
     }
     else if (action == MenuAction_End)
         delete menu;
@@ -1447,6 +1473,16 @@ void ShowPerksMenu(int client)
             Format(label, sizeof(label), "[LOCKED: %d credits] Tier %d - %s", GetSupportCreditThreshold(tier), tier, perk);
         IntToString(tier, info, sizeof(info));
         menu.AddItem(info, label, tier <= unlocked ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+    }
+    char ammoLabel[96];
+    Format(ammoLabel, sizeof(ammoLabel), "TEAM AMMO RESUPPLY | $%d | all living teammates", Market_GetTeamAmmoCost());
+    menu.AddItem("team_ammo", ammoLabel);
+
+    if (role == Role_Engineer)
+    {
+        char dispenserLabel[96];
+        Format(dispenserLabel, sizeof(dispenserLabel), "Deploy LEVEL 3 DISPENSER | $%d", g_cvDispenserDeployCost.IntValue);
+        menu.AddItem("dispenser", dispenserLabel);
     }
     menu.ExitButton = true;
     menu.Display(client, MENU_TIME_FOREVER);
@@ -1496,9 +1532,14 @@ public int MenuHandler_Perks(Menu menu, MenuAction action, int client, int item)
 {
     if (action == MenuAction_Select && IsValidClient(client))
     {
-        char info[8];
+        char info[24];
         menu.GetItem(item, info, sizeof(info));
-        UseSupportTier(client, StringToInt(info));
+        if (StrEqual(info, "team_ammo", false))
+            Market_RefillTeamAmmo(client);
+        else if (StrEqual(info, "dispenser", false))
+            DeployEngineerDispenser(client);
+        else
+            UseSupportTier(client, StringToInt(info));
     }
     else if (action == MenuAction_End)
         delete menu;
@@ -1698,31 +1739,24 @@ void ActivateHunterKiller(int client)
     }
 }
 
-public Action Cmd_WarFire(int client, int args)
+bool FireWarMachineShell(int client)
 {
     if (!IsValidClient(client, true) || GetClientRole(client) != Role_Scout
-        || g_iDoctrine[client] != Doctrine_Conventional)
-    {
-        if (IsValidClient(client)) PrintToChat(client, "\x04[MW2]\x01 War Machine firing is exclusive to Conventional Scout.");
-        return Plugin_Handled;
-    }
-    if (g_iWarMachineAmmo[client] <= 0)
-    {
-        PrintToChat(client, "\x04[MW2]\x01 No War Machine shells remain. Activate the War Machine reward with !ks 3 first.");
-        return Plugin_Handled;
-    }
+        || g_iDoctrine[client] != Doctrine_Conventional || g_iWarMachineAmmo[client] <= 0)
+        return false;
+
     float now = GetGameTime();
     if (now < g_fWarMachineNextShot[client])
-    {
-        PrintToChat(client, "\x04[MW2]\x01 War Machine cycling: %.1f seconds.", g_fWarMachineNextShot[client] - now);
-        return Plugin_Handled;
-    }
+        return false;
+
     float target[3];
     if (!GetCrosshairGroundPoint(client, target))
     {
-        PrintToChat(client, "\x04[MW2]\x01 Aim at a visible surface within range before firing.");
-        return Plugin_Handled;
+        // Do not flood chat while M1 is held at the skybox.
+        g_fWarMachineNextShot[client] = now + 0.20;
+        return false;
     }
+
     float start[3], angles[3], direction[3];
     GetClientEyePosition(client, start);
     MakeVectorFromPoints(start, target, direction);
@@ -1739,8 +1773,30 @@ public Action Cmd_WarFire(int client, int args)
 
     g_iWarMachineAmmo[client]--;
     g_fWarMachineNextShot[client] = now + 0.65;
-    PrintToChat(client, "\x04[MW2]\x01 War Machine fired! %d critical explosive shell(s) remain. Bind a key to sm_warfire for rapid use.", g_iWarMachineAmmo[client]);
-    return Plugin_Handled;
+    if (g_iWarMachineAmmo[client] > 0)
+        PrintToChat(client, "\x04[MW2]\x01 War Machine fired! %d explosive shell(s) remain.", g_iWarMachineAmmo[client]);
+    else
+        PrintToChat(client, "\x04[MW2]\x01 War Machine depleted. Your normal primary fire is restored.");
+    return true;
+}
+
+public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon)
+{
+    if (!IsValidClient(client, true))
+        return Plugin_Continue;
+
+    // While armed, primary-fire becomes the War Machine trigger. Holding M1
+    // fires on the 0.65-second cooldown and temporarily replaces gunfire.
+    if (g_iWarMachineAmmo[client] > 0 && GetClientRole(client) == Role_Scout
+        && g_iDoctrine[client] == Doctrine_Conventional)
+    {
+        if ((buttons & IN_ATTACK) != 0)
+        {
+            buttons &= ~IN_ATTACK;
+            FireWarMachineShell(client);
+        }
+    }
+    return Plugin_Continue;
 }
 
 // -----------------------------------------------------------------------------
@@ -2029,7 +2085,7 @@ void ExecuteNonTargetReward(int client, int role, int slot)
     {
         g_iWarMachineAmmo[client] = 5;
         g_fWarMachineNextShot[client] = 0.0;
-        PrintToChat(client, "\x04[MW2]\x01 WAR MACHINE armed: five explosive critical shells. Aim and use !warfire (bind a key to sm_warfire).");
+        PrintToChat(client, "\x04[MW2]\x01 WAR MACHINE armed: five explosive shells. Aim and hold M1 to fire; 0.65-second cycling cooldown.");
     }
     else if (role == Role_Demoman)
     {
@@ -3156,20 +3212,41 @@ void PrecacheMW2Models()
 {
     g_cvAPCModel.GetString(g_sAPCModel, sizeof(g_sAPCModel));
     g_cvSentryModel.GetString(g_sSentryModel, sizeof(g_sSentryModel));
+    g_cvDispenserModel.GetString(g_sDispenserModel, sizeof(g_sDispenserModel));
     g_cvChopperModel.GetString(g_sChopperModel, sizeof(g_sChopperModel));
     g_cvGunshipModel.GetString(g_sGunshipModel, sizeof(g_sGunshipModel));
     g_cvRocketModel.GetString(g_sRocketModel, sizeof(g_sRocketModel));
     g_cvGrenadeModel.GetString(g_sGrenadeModel, sizeof(g_sGrenadeModel));
 
+    // Upgrade the old stock fallback automatically when the TF2 sentry model is
+    // already present. An explicitly custom model path is always respected.
+    if (StrEqual(g_sSentryModel, "models/combine_turrets/floor_turret.mdl", false)
+        && FileExists("models/buildables/sentry3.mdl", true))
+    {
+        strcopy(g_sSentryModel, sizeof(g_sSentryModel), "models/buildables/sentry3.mdl");
+        g_cvSentryModel.SetString(g_sSentryModel);
+    }
+
     g_iAPCModelIndex = PrecacheMW2ModelPath(g_sAPCModel, "APC");
-    g_iSentryModelIndex = PrecacheMW2ModelPath(g_sSentryModel, "Engineer floor sentry");
+    g_iSentryModelIndex = PrecacheMW2ModelPath(g_sSentryModel, "Engineer sentry");
+    g_bTF2SentryModelActive = (g_iSentryModelIndex > 0
+        && StrEqual(g_sSentryModel, "models/buildables/sentry3.mdl", false));
+    if (g_iSentryModelIndex <= 0)
+    {
+        // Keep the plugin playable without TF2 content.
+        strcopy(g_sSentryModel, sizeof(g_sSentryModel), "models/combine_turrets/floor_turret.mdl");
+        g_iSentryModelIndex = PrecacheMW2ModelPath(g_sSentryModel, "Fallback Engineer floor turret");
+        g_bTF2SentryModelActive = false;
+    }
+    g_iDispenserModelIndex = PrecacheMW2ModelPath(g_sDispenserModel, "TF2 Engineer dispenser");
     g_iChopperModelIndex = PrecacheMW2ModelPath(g_sChopperModel, "Combine Helicopter");
     g_iGunshipModelIndex = PrecacheMW2ModelPath(g_sGunshipModel, "Combine Gunship");
     g_iRocketModelIndex = PrecacheMW2ModelPath(g_sRocketModel, "HL2 RPG missile");
     g_iGrenadeModelIndex = PrecacheMW2ModelPath(g_sGrenadeModel, "HL2 grenade");
 
-    LogMessage("[CSS-MW2] Models ready: APC=%d sentry=%d chopper=%d gunship=%d rocket=%d grenade=%d.",
-        g_iAPCModelIndex, g_iSentryModelIndex, g_iChopperModelIndex, g_iGunshipModelIndex, g_iRocketModelIndex, g_iGrenadeModelIndex);
+    LogMessage("[CSS-MW2] Models ready: APC=%d sentry=%d TF2Sentry=%d dispenser=%d chopper=%d gunship=%d rocket=%d grenade=%d.",
+        g_iAPCModelIndex, g_iSentryModelIndex, g_bTF2SentryModelActive,
+        g_iDispenserModelIndex, g_iChopperModelIndex, g_iGunshipModelIndex, g_iRocketModelIndex, g_iGrenadeModelIndex);
 }
 
 // -----------------------------------------------------------------------------
