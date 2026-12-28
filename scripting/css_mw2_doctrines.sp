@@ -2155,7 +2155,7 @@ void ExecuteNonTargetReward(int client, int role, int slot)
         SetArmorValue(client, 100);
         g_fSpeedBuffUntil[client] = GetGameTime() + 9.0;
         g_fDamageBoostUntil[client] = GetGameTime() + 9.0;
-        IgniteEnemiesInRadius(client, origin, 245.0, 4.0);
+        IgniteEnemiesInRadius(client, origin, 245.0, 6.0);
         PrintToChat(client, "\x04[MW2]\x01 Inferno Rage: self-repair, full armor, enhanced damage and a 9-second speed surge.");
     }
     else if (role == Role_Sniper && slot == 0)
@@ -2642,25 +2642,30 @@ void ApplySpawnPassives(int client)
     if (g_bHeavyArmorCacheActive[client])
         SetArmorValue(client, 100);
 
-    bool fatScoutHeavyArmor = g_iDoctrine[client] == Doctrine_Support
-        && role == Role_Heavy
+    bool guerillaJuggernaut = g_iDoctrine[client] == Doctrine_Support
+        && role == Role_Demoman
         && GetSupportTierForCredits(g_iWarCredits[client][role]) >= 3;
-    SetClientMaximumHealth(client, fatScoutHeavyArmor ? 150 : 100);
+    SetClientMaximumHealth(client, guerillaJuggernaut ? 150 : 100);
 
     if (g_iDoctrine[client] == Doctrine_Support)
     {
         int credits = g_iWarCredits[client][role];
         int tier = GetSupportTierForCredits(credits);
 
-        if ((role == Role_Soldier && tier >= 2) || (role == Role_Demoman && tier >= 3)
-            || (role == Role_Pyro && tier >= 3))
+        if ((role == Role_Soldier && tier >= 2) || (role == Role_Pyro && tier >= 3))
             SetEntityHealth(client, MinInt(GetClientHealth(client) + 25, 150));
-        if ((role == Role_Soldier && tier >= 3) || (role == Role_Heavy && tier >= 3) || (role == Role_Demoman && tier >= 3) || (role == Role_Engineer && tier >= 1))
+        if ((role == Role_Soldier && tier >= 3) || (role == Role_Heavy && tier >= 1) || (role == Role_Engineer && tier >= 1))
             SetArmorValue(client, 100);
         if (role == Role_Engineer && tier >= 2)
             SetEntityHealth(client, MinInt(GetClientHealth(client) + 25, 150));
-        if (fatScoutHeavyArmor)
+        if (guerillaJuggernaut)
             SetEntityHealth(client, 150);
+        if (role == Role_Demoman && tier >= 1)
+        {
+            GiveGrenade(client, "weapon_hegrenade", 1);
+            GiveGrenade(client, "weapon_flashbang", 2);
+            GiveGrenade(client, "weapon_smokegrenade", 1);
+        }
     }
 }
 
@@ -2819,7 +2824,7 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 
     if (g_bManagedBot[attacker] && g_iManagedBotRole[attacker] == Role_Pyro
         && GetClientTeam(attacker) != GetClientTeam(victim))
-        IgniteEntity(victim, 2.5);
+        IgniteEntity(victim, 4.5);
 
     // Role procs are hostile-only even on servers that enable friendly fire.
     if (GetClientTeam(attacker) == GetClientTeam(victim))
@@ -2836,7 +2841,7 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
     if (role == Role_Pyro && g_iDoctrine[attacker] == Doctrine_Support)
     {
         if (GetSupportTierForCredits(g_iWarCredits[attacker][role]) >= 1)
-            IgniteEntity(victim, 2.5);
+            IgniteEntity(victim, 4.5);
     }
     else if (role == Role_Sniper && g_iDoctrine[attacker] == Doctrine_Support)
     {
@@ -2854,7 +2859,7 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 
     // Fat Scout: one small blast for the first damage event of each firearm
     // shot. The short dedupe window prevents one blast per pellet or target.
-    if (role == Role_Heavy && g_iDoctrine[attacker] == Doctrine_Support)
+    if (role == Role_Demoman && g_iDoctrine[attacker] == Doctrine_Support)
     {
         char eventWeapon[32];
         event.GetString("weapon", eventWeapon, sizeof(eventWeapon));
@@ -2881,8 +2886,8 @@ public void Event_WeaponFire(Event event, const char[] name, bool dontBroadcast)
         return;
 
     event.GetString("weapon", g_sLastWeapon[client], sizeof(g_sLastWeapon[]));
-    if (GetClientRole(client) == Role_Heavy && g_iDoctrine[client] == Doctrine_Support
-        && GetSupportTierForCredits(g_iWarCredits[client][Role_Heavy]) >= 2
+    if (GetClientRole(client) == Role_Demoman && g_iDoctrine[client] == Doctrine_Support
+        && GetSupportTierForCredits(g_iWarCredits[client][Role_Demoman]) >= 2
         && IsExplosiveRoundWeapon(g_sLastWeapon[client]))
     {
         g_fLastHeavyShot[client] = GetGameTime();
@@ -2912,12 +2917,11 @@ public Action OnTraceAttack(int victim, int &attacker, int &inflictor, float &da
         return Plugin_Continue;
 
     if (g_iDoctrine[victim] == Doctrine_Support
-        && GetClientRole(victim) == Role_Heavy
-        && GetSupportTierForCredits(g_iWarCredits[victim][Role_Heavy]) >= 3)
+        && ((GetClientRole(victim) == Role_Demoman && GetSupportTierForCredits(g_iWarCredits[victim][Role_Demoman]) >= 3)
+            || (GetClientRole(victim) == Role_Scout && GetSupportTierForCredits(g_iWarCredits[victim][Role_Scout]) >= 3)))
     {
-        // CS:S applies its headshot multiplier after TraceAttack. Scaling the
-        // incoming hit down before that multiplier makes final damage body-shot level.
-        damage *= 0.25;
+        // Guerilla Juggernaut and Phoenix headshot protection negate the headshot multiplier.
+        damage = 0.0;
         return Plugin_Changed;
     }
     return Plugin_Continue;
@@ -2937,7 +2941,8 @@ public Action OnTakeDamage(int victim, int &attacker, int &inflictor, float &dam
             damage = 0.0;
             return Plugin_Changed;
         }
-        if (role == Role_Demoman && (damagetype & DMG_FALL) != 0)
+        if (role == Role_Heavy && GetSupportTierForCredits(g_iWarCredits[victim][role]) >= 1
+            && (damagetype & (DMG_BURN | DMG_SLOWBURN)) != 0)
         {
             damage = 0.0;
             return Plugin_Changed;
@@ -2955,10 +2960,16 @@ public Action OnTakeDamage(int victim, int &attacker, int &inflictor, float &dam
         damage *= 0.75; // Team-wide Heavy Armor Cache: 25% damage reduction.
         changed = true;
     }
-    else if (g_iDoctrine[victim] == Doctrine_Support && HasEntProp(victim, Prop_Send, "m_ArmorValue")
+    if (g_iDoctrine[victim] == Doctrine_Support && role == Role_Heavy
+        && GetSupportTierForCredits(g_iWarCredits[victim][role]) >= 3)
+    {
+        damage *= 0.80;
+        changed = true;
+    }
+    if (g_iDoctrine[victim] == Doctrine_Support && HasEntProp(victim, Prop_Send, "m_ArmorValue")
         && GetEntProp(victim, Prop_Send, "m_ArmorValue") >= 50)
     {
-        damage *= (role == Role_Heavy && GetSupportTierForCredits(g_iWarCredits[victim][role]) >= 3) ? 0.70 : 0.85;
+        damage *= 0.85;
         changed = true;
     }
     if (IsValidClient(attacker) && attacker != victim
@@ -3054,13 +3065,15 @@ public Action Timer_SupportEffects(Handle timer)
             if (now < g_fScoutRageUntil[client] && holdingSMG)
                 ApplyScoutRageWeaponEffects(client);
         }
-        else if (role == Role_Demoman)
+        else if (role == Role_Heavy)
         {
             int tier = GetSupportTierForCredits(g_iWarCredits[client][role]);
-            float multiplier = (tier >= 2) ? 1.10 : 1.0;
-            if (now < g_fSpeedBuffUntil[client])
-                multiplier = 1.30;
+            float multiplier = (tier >= 3) ? 1.20 : ((tier >= 2) ? 1.10 : 1.0);
             SetClientMoveMultiplier(client, multiplier);
+        }
+        else if (role == Role_Demoman)
+        {
+            SetClientMoveMultiplier(client, 1.0);
         }
         else if (role == Role_Medic)
         {
@@ -3075,14 +3088,14 @@ public Action Timer_SupportEffects(Handle timer)
                 g_fNextMedicAura[client] = now + 1.0;
             }
         }
-        else if (role == Role_Soldier || role == Role_Heavy || role == Role_Engineer)
+        else if (role == Role_Soldier || role == Role_Engineer)
         {
             if (now < g_fSpeedBuffUntil[client])
-                SetClientMoveMultiplier(client, role == Role_Heavy ? 1.20 : 1.15);
+                SetClientMoveMultiplier(client, 1.15);
             else if (role == Role_Engineer && GetSupportTierForCredits(g_iWarCredits[client][role]) >= 1)
                 SetClientMoveMultiplier(client, 1.0);
         }
-        if (g_fSpeedBuffUntil[client] <= now && role != Role_Scout && role != Role_Demoman
+        if (g_fSpeedBuffUntil[client] <= now && role != Role_Scout && role != Role_Demoman && role != Role_Heavy
             && !(role == Role_Medic && GetSupportTierForCredits(g_iWarCredits[client][role]) >= 3))
             SetClientMoveMultiplier(client, 1.0);
     }
