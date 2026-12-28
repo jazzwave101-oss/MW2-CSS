@@ -36,10 +36,11 @@ Status labels: **Built** means code is present and compiles; **Live-tested** mea
 - Dedicated Level 3 controller separate from the field turret and APC.
 - Nearest visible enemy targeting, idle ±50-degree sweep and smooth tracking.
 - 16-damage minigun at 0.10-second interval.
-- 20 guided rockets, 100 damage, 180-unit blast radius, three-second cadence.
+- 200 shell capacity and 20 guided rockets, 100 damage, 180-unit blast radius, three-second cadence.
 - 216 health and 1100-unit target range.
+- Engineer-only !sentryrearm restores 40 shells and 8 rockets for $300 within 220 units.
 - Current visual fallback is CS:S/HL2. Optional TF2 model path is available through the existing sentry model convar.
-- Construction/upgrade animation, pose-parameter turret-head rotation, muzzle attachments, finite shell resupply/wrench, Wrangler shield and sapper behavior remain future improvements.
+- Actual TF2 wrench animation/metal accounting, construction upgrades, pose-parameter turret-head rotation, muzzle attachments, Wrangler shield and sapper behavior remain future improvements.
 
 ## TF2 Skeleton — source audited, gameplay implementation planned
 
