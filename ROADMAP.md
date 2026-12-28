@@ -49,9 +49,10 @@ Status labels: **Planned** = agreed direction, not implemented; **In progress** 
 - [x] Add closest visible-enemy targeting and an idle ±50-degree scan.
 - [x] Add smooth tracking, 16-damage minigun fire and guided rocket volleys.
 - [x] Add configurable range, bullet/rocket damage, interval and rocket ammo.
+- [x] Add a finite 200-shell pool and Engineer rearm action (+40 shells / +8 rockets for $300).
 - [ ] Live-test aiming, world collision, rocket impacts, damage attribution and friendly-fire filtering.
 - [ ] Add pose-parameter turret-head rotation and muzzle/rocket attachment support after TF2 model testing.
-- [ ] Add construction/upgrade stages, wrench-style resupply and optional Wrangler/sapper behavior.
+- [ ] Add construction/upgrade stages, authentic wrench animation/metal accounting and optional Wrangler/sapper behavior.
 
 ### TF2 Skeleton recreation — in progress (source audited; gameplay implementation planned)
 
