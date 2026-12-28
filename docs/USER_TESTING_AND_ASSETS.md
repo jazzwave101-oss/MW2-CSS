@@ -1,6 +1,6 @@
 # How to test v0.7.3 on the Windows x64 CS:S listen server
 
-The previous v0.7.2 source passed SourcePawn CI (SourceMod 1.13.0-git7481, 0 errors / 220 warnings). The v0.7.3 gameplay edits are awaiting their own CI compile and runtime tests.
+GitHub Actions run #37 compiled v0.7.3 with SourceMod 1.13.0-git7481: 0 errors and 229 warnings. Runtime tests are still pending.
 
 ## 1. Native CS:S buy HUD and dynamic prices
 
