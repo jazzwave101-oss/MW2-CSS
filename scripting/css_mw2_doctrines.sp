@@ -313,6 +313,8 @@ float g_fScoutRageUntil[MAXPLAYERS + 1];
 float g_fInvisibilityUntil[MAXPLAYERS + 1];
 bool g_bScoutDoubleJumpUsed[MAXPLAYERS + 1];
 bool g_bScoutJumpHeld[MAXPLAYERS + 1];
+bool g_bTacticalC4ActiveThisRound;
+bool g_bTacticalC4Issued[MAXPLAYERS + 1];
 float g_vRecentTeamSpawn[4][3];
 bool g_bRecentTeamSpawnValid[4];
 char g_sLastWeapon[MAXPLAYERS + 1][32];
@@ -644,6 +646,8 @@ public void OnMapStart()
     PrecacheSound("ambient/overhead/plane1.wav", true);
     PrecacheSound("ambient/overhead/plane2.wav", true);
     PrecacheSound("ambient/overhead/plane3.wav", true);
+    if (FileExists("sound/npc/combine_gunship/gunship_engine_loop3.wav", true))
+        PrecacheSound("npc/combine_gunship/gunship_engine_loop3.wav", true);
     PrecacheSound("weapons/m249/m249-1.wav", true);
     PrecacheSound("weapons/hegrenade/explode5.wav", true);
     for (int team = 0; team < 4; team++)
@@ -2191,24 +2195,62 @@ void ExecuteKillstreakAtPoint(int client, int slot, const float point[3])
     ApplyBlastAtPoint(client, point, radius, damage, true);
 }
 
+bool GiveTacticalC4ToClient(int client)
+{
+    if (!IsValidClient(client, true) || GetClientTeam(client) != TEAM_T
+        || !g_bTacticalC4ActiveThisRound || g_bTacticalC4Issued[client])
+        return false;
+
+    int existing = GetPlayerWeaponSlot(client, 4);
+    if (existing > MaxClients && IsValidEntity(existing))
+    {
+        g_bTacticalC4Issued[client] = true;
+        return false;
+    }
+
+    int bomb = GivePlayerItem(client, "weapon_c4");
+    if (bomb <= MaxClients || !IsValidEntity(bomb))
+        return false;
+
+    g_bTacticalC4Issued[client] = true;
+    return true;
+}
+
+public Action Timer_GiveTacticalC4(Handle timer, any userId)
+{
+    int client = GetClientOfUserId(userId);
+    if (IsValidClient(client, true))
+        GiveTacticalC4ToClient(client);
+    return Plugin_Stop;
+}
+
 int GrantBombsToTerrorists()
 {
-    int granted = 0;
+    g_bTacticalC4ActiveThisRound = true;
+    int recipients = 0;
     for (int target = 1; target <= MaxClients; target++)
     {
-        if (!IsValidClient(target, true) || GetClientTeam(target) != TEAM_T)
+        if (!IsClientInGame(target) || GetClientTeam(target) != TEAM_T)
             continue;
+
         int existing = GetPlayerWeaponSlot(target, 4);
         if (existing > MaxClients && IsValidEntity(existing))
-            continue;
-        int bomb = GivePlayerItem(target, "weapon_c4");
-        if (bomb > MaxClients && IsValidEntity(bomb))
         {
-            EquipPlayerWeapon(target, bomb);
-            granted++;
+            g_bTacticalC4Issued[target] = true;
+            recipients++;
+        }
+        else if (IsPlayerAlive(target))
+        {
+            if (GiveTacticalC4ToClient(target))
+                recipients++;
+        }
+        else
+        {
+            // Dead Terrorists receive their C4 on their next spawn this round.
+            recipients++;
         }
     }
-    return granted;
+    return recipients;
 }
 
 int StripCTPrimaryAmmo()
@@ -2574,6 +2616,8 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
     if (!IsValidClient(client))
         return;
 
+    if (g_bTacticalC4ActiveThisRound && GetClientTeam(client) == TEAM_T && !g_bTacticalC4Issued[client])
+        CreateTimer(0.10, Timer_GiveTacticalC4, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 
     if (SetHL2NPCPlayerTargetName(client))
         RefreshManagedHL2NPCRelationships();
@@ -2839,6 +2883,8 @@ public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
     if (!IsValidClient(client))
         return;
     int team = event.GetInt("team");
+    if (team != TEAM_T)
+        g_bTacticalC4Issued[client] = false;
     g_bHeavyArmorCacheActive[client] = false;
     SetHL2NPCPlayerTargetName(client);
     RefreshManagedHL2NPCRelationships();
@@ -2904,6 +2950,9 @@ public Action Timer_ClearRoundEndingFlag(Handle timer)
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
     g_bRoundEnding = false;
+    g_bTacticalC4ActiveThisRound = false;
+    for (int client = 1; client <= MaxClients; client++)
+        g_bTacticalC4Issued[client] = false;
     g_fRoundStartGameTime = GetGameTime();
     // Progress carries through rounds. Show a one-time agent-change tip rather than opening the doctrine menu repeatedly.
     CreateTimer(1.0, Timer_ShowAgentChangeHint, _, TIMER_FLAG_NO_MAPCHANGE);
@@ -3120,13 +3169,16 @@ public Action OnTakeDamage(int victim, int &attacker, int &inflictor, float &dam
         damage *= 0.75; // Team-wide Heavy Armor Cache: 25% damage reduction.
         changed = true;
     }
-    if (g_iDoctrine[victim] == Doctrine_Support && role == Role_Heavy
-        && GetSupportTierForCredits(g_iWarCredits[victim][role]) >= 3)
+    bool arcticDemolitionCharge = g_iDoctrine[victim] == Doctrine_Support
+        && role == Role_Heavy
+        && GetSupportTierForCredits(g_iWarCredits[victim][role]) >= 3;
+    if (arcticDemolitionCharge)
     {
         damage *= 0.80;
         changed = true;
     }
-    if (g_iDoctrine[victim] == Doctrine_Support && HasEntProp(victim, Prop_Send, "m_ArmorValue")
+    if (!arcticDemolitionCharge && g_iDoctrine[victim] == Doctrine_Support
+        && HasEntProp(victim, Prop_Send, "m_ArmorValue")
         && GetEntProp(victim, Prop_Send, "m_ArmorValue") >= 50)
     {
         damage *= 0.85;
@@ -4768,6 +4820,21 @@ bool SnapStrikePointToGround(const float requested[3], float snapped[3])
     return found;
 }
 
+void PlayCombineDropshipAmbience(const float point[3])
+{
+    static const char combineEngine[] = "npc/combine_gunship/gunship_engine_loop3.wav";
+    if (FileExists("sound/npc/combine_gunship/gunship_engine_loop3.wav", true))
+    {
+        EmitSoundToAll(combineEngine, SOUND_FROM_WORLD, SNDCHAN_AUTO, SNDLEVEL_NONE,
+            SND_NOFLAGS, 0.95, SNDPITCH_NORMAL, -1, point);
+        return;
+    }
+
+    // Keep the flyby audible when the optional Half-Life 2 sound file has not
+    // been installed into the CS:S game tree.
+    PlayAirstrikeAmbience(false, point);
+}
+
 void PlayAirstrikeAmbience(bool helicopter, const float point[3])
 {
     if (helicopter)
@@ -4803,7 +4870,7 @@ bool StartDropshipFlyby(int owner, const float target[3])
 {
     if (!IsValidClient(owner, true))
         return false;
-    PlayAirstrikeAmbience(false, target); // Same jet/overhead sound set as the Combine Gunship.
+    PlayCombineDropshipAmbience(target);
     if (g_iDropshipModelIndex <= 0)
     {
         PrintToChat(owner, "\x04[MW2]\x01 Combine Dropship model missing; the troop/barrel ability will still run, but the aircraft visual needs models/combine_dropship.mdl and its companions.");
@@ -4922,9 +4989,14 @@ bool StartHelicopterSupport(int owner, const float target[3])
         return false;
     if (g_fSupportCooldown[owner] > GetGameTime())
         return false;
-    if (g_iChopperModelIndex <= 0)
+
+    int helicopterModelIndex = (g_iChopperModelIndex > 0) ? g_iChopperModelIndex : g_iGunshipModelIndex;
+    char helicopterModel[PLATFORM_MAX_PATH];
+    bool usingGunshipFallback = g_iChopperModelIndex <= 0 && g_iGunshipModelIndex > 0;
+    strcopy(helicopterModel, sizeof(helicopterModel), usingGunshipFallback ? g_sGunshipModel : g_sChopperModel);
+    if (helicopterModelIndex <= 0)
     {
-        PrintToChat(owner, "\x04[MW2]\x01 Helicopter model unavailable. Install models/combine_helicopter.mdl and its companions.");
+        PrintToChat(owner, "\x04[MW2]\x01 Helicopter/Gunship visual unavailable. Install a compatible Combine aircraft model first.");
         return false;
     }
 
@@ -4941,8 +5013,8 @@ bool StartHelicopterSupport(int owner, const float target[3])
     tangent[1] = Cosine(phase);
     tangent[2] = 0.0;
     GetVectorAngles(tangent, angles);
-    int helicopter = CreateManagedModelAsset(g_sChopperModel, Asset_Chopper, GetClientUserId(owner),
-        GetClientTeam(owner), start, angles, g_cvAircraftHealth.FloatValue, 92.0);
+    int helicopter = CreateManagedModelAsset(helicopterModel, usingGunshipFallback ? Asset_Gunship : Asset_Chopper,
+        GetClientUserId(owner), GetClientTeam(owner), start, angles, g_cvAircraftHealth.FloatValue, 92.0);
     if (helicopter <= MaxClients || helicopter >= MW2_MAX_ASSET_ENTS || !IsValidEntity(helicopter))
         return false;
 
@@ -4958,6 +5030,8 @@ bool StartHelicopterSupport(int owner, const float target[3])
         g_vManagedAssetVelocity[helicopter][axis] = initialVelocity[axis];
     }
     g_fSupportCooldown[owner] = GetGameTime() + 180.0;
+    if (usingGunshipFallback)
+        PrintToChat(owner, "\x04[MW2]\x01 Combine helicopter model missing; using the Gunship visual fallback.");
     PrintToChatAll("\x04[MW2]\x03 %N\x01 called HELICOPTER SUPPORT! It will cover the marked area for 90 seconds.", owner);
     return true;
 }
@@ -5267,7 +5341,7 @@ void ApplyManagedBlastAtPoint(int ownerUserId, int team, const float point[3], f
         if (!IsValidClient(owner)) owner = 0;
         SDKHooks_TakeDamage(victim, 0, owner, scaled, DMG_BLAST);
         if (incendiary)
-            IgniteEntity(victim, 5.0);
+            IgniteEntity(victim, 7.0);
     }
 }
 
@@ -6155,7 +6229,7 @@ public Action Timer_ManagedZones(Handle timer)
             }
             else if (g_iManagedZoneType[zone] == ZONE_INCENDIARY && GetClientTeam(client) != g_iManagedZoneTeam[zone])
             {
-                IgniteEntity(client, 4.0);
+                IgniteEntity(client, 6.0);
                 SDKHooks_TakeDamage(client, owner, owner, 9.0, DMG_BURN);
             }
         }
@@ -7602,15 +7676,22 @@ public Action Cmd_AssetDiagnostics(int client, int args)
         FileExists(g_sRocketModel, true) ? "file" : "missing", g_iRocketModelIndex,
         FileExists(g_sGrenadeModel, true) ? "file" : "missing", g_iGrenadeModelIndex,
         FileExists(g_sDispenserModel, true) ? "file" : "missing", g_iDispenserModelIndex);
-    PrintToChat(client, "\x04[MW2 Air]\x01 Chopper: %s/%d (%s) | Gunship: %s/%d (%s).",
-        FileExists(g_sChopperModel, true) ? "file" : "missing", g_iChopperModelIndex, g_sChopperModel,
-        FileExists(g_sGunshipModel, true) ? "file" : "missing", g_iGunshipModelIndex, g_sGunshipModel);
+    PrintToChat(client, "\x04[MW2 Air]\x01 Chopper: %s/%d | Gunship: %s/%d.",
+        FileExists(g_sChopperModel, true) ? "file" : "missing", g_iChopperModelIndex,
+        FileExists(g_sGunshipModel, true) ? "file" : "missing", g_iGunshipModelIndex);
+    PrintToChat(client, "\x04[MW2 Air]\x01 Dropship: %s/%d | Barrel: %s/%d | Combine SMG: %s/%d | Shotgun: %s/%d.",
+        FileExists(g_sDropshipModel, true) ? "file" : "missing", g_iDropshipModelIndex,
+        FileExists(g_sBarrelModel, true) ? "file" : "missing", g_iBarrelModelIndex,
+        FileExists(g_sCombineSMGModel, true) ? "file" : "missing", g_iCombineSMGModelIndex,
+        FileExists(g_sCombineShotgunModel, true) ? "file" : "missing", g_iCombineShotgunModelIndex);
     PrintToChat(client, "\x04[MW2 Air]\x01 Sounds: hel1=%d hel2=%d | plane1=%d plane2=%d plane3=%d.",
         FileExists("sound/ambient/overhead/hel1.wav", true),
         FileExists("sound/ambient/overhead/hel2.wav", true),
         FileExists("sound/ambient/overhead/plane1.wav", true),
         FileExists("sound/ambient/overhead/plane2.wav", true),
         FileExists("sound/ambient/overhead/plane3.wav", true));
+    PrintToChat(client, "\x04[MW2 Air]\x01 Combine Gunship engine sound: %d (sound/npc/combine_gunship/gunship_engine_loop3.wav).",
+        FileExists("sound/npc/combine_gunship/gunship_engine_loop3.wav", true));
     PrintToChat(client, "\x04[MW2 Sentry]\x01 Parts mdl=%d vvd=%d dx90=%d phy=%d | VMT=%d VTF=%d normal=%d blue=%d lightwarp=%d.",
         FileExists("models/buildables/sentry3.mdl", true),
         FileExists("models/buildables/sentry3.vvd", true),
