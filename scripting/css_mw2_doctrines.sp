@@ -195,6 +195,8 @@ enum AirAttackType
     AirAttack_MixedAssault
 };
 
+#include "mw2_economy"
+
 ConVar g_cvEnabled;
 ConVar g_cvKillThreshold[REWARD_SLOTS];
 ConVar g_cvAssistDamage;
@@ -436,6 +438,7 @@ public void OnPluginStart()
     g_cvBotQuota = FindConVar("bot_quota");
 
     AutoExecConfig(true, "css_mw2_doctrines");
+    Market_OnPluginStart();
 
     RegConsoleCmd("sm_class", Cmd_Class, "Show the doctrine role mapped to your current CS:S player skin.");
     RegConsoleCmd("sm_doctrine", Cmd_Doctrine, "Choose Conventional or Support doctrine.");
@@ -471,7 +474,10 @@ public void OnPluginStart()
     for (int client = 1; client <= MaxClients; client++)
     {
         if (IsClientInGame(client))
+        {
             SDKHook(client, SDKHook_OnTakeDamage, OnTakeDamage);
+            Market_OnClientPutInServer(client);
+        }
     }
 
     PrintToServer("[CSS-MW2] CS:S MW2 Doctrines %s loaded. Real HL2 antlion/zombie call-ins require the Linux NPCs-in-CS:S extension; use sm_mw2_npcdiag to test class registration.", PLUGIN_VERSION);
@@ -519,6 +525,7 @@ public void OnClientPutInServer(int client)
     ResetClientState(client);
     ResetManagedBotState(client);
     SDKHook(client, SDKHook_OnTakeDamage, OnTakeDamage);
+    Market_OnClientPutInServer(client);
     CreateTimer(0.25, Timer_SetHL2PlayerTargetName, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 }
 
@@ -535,6 +542,7 @@ public void OnClientDisconnect(int client)
 
 void ResetClientState(int client)
 {
+    Market_ResetClientState(client);
     g_iRole[client] = Role_None;
     g_iDoctrine[client] = Doctrine_None;
     g_fKillProgress[client] = 0;
@@ -2204,7 +2212,10 @@ public Action Timer_ApplyLoadout(Handle timer, any userId)
     // Clear any movement multiplier left by a previous role/doctrine before
     // the Support timer reapplies the currently selected passive bonus.
     SetClientMoveMultiplier(client, 1.0);
+    Market_InitializeClient(client);
     ApplyRoleLoadout(client);
+    if (IsFakeClient(client))
+        Market_EquipBotRole(client, GetClientRole(client));
     ApplySpawnPassives(client);
     return Plugin_Stop;
 }
@@ -2233,16 +2244,12 @@ void ApplyRoleLoadout(int client)
     if (role == Role_None || doctrine == Doctrine_None)
         return;
 
-    // Remove only the primary, secondary and grenade slots. Keep the knife and
-    // any objective item, so CSS:DM/round objective plugins can retain control.
+    // Primaries, sidearms and grenades are bought through the demand market.
+    // The default knife and objective equipment remain available.
+    Market_ClearOwnedWeapons(client);
     RemoveWeaponSlot(client, 0);
     RemoveWeaponSlot(client, 1);
     RemoveWeaponSlot(client, 3);
-
-    char primary[32], secondary[32];
-    GetRoleLoadout(role, doctrine, primary, sizeof(primary), secondary, sizeof(secondary));
-    if (primary[0] != '\0') GiveAndEquip(client, primary);
-    if (secondary[0] != '\0') GiveAndEquip(client, secondary);
 
     if (GetPlayerWeaponSlot(client, 2) <= MaxClients)
         GiveAndEquip(client, "weapon_knife");
@@ -2251,17 +2258,7 @@ void ApplyRoleLoadout(int client)
     if (GetClientTeam(client) == TEAM_CT)
         GivePlayerItem(client, "item_defuser");
 
-    if (role == Role_Soldier && doctrine == Doctrine_Support)
-    {
-        GivePlayerItem(client, "weapon_hegrenade");
-        g_iHERemaining[client] = g_cvTrolldierGrenades.IntValue;
-        SetClientHEAmmo(client, g_iHERemaining[client]);
-    }
-    else
-    {
-        g_iHERemaining[client] = 0;
-        GiveRoleGrenades(client, role, doctrine);
-    }
+    g_iHERemaining[client] = 0;
 }
 
 void GetRoleLoadout(int role, int doctrine, char[] primary, int pMax, char[] secondary, int sMax)
@@ -2458,6 +2455,7 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
         g_fSpeedBuffUntil[victim] = 0.0;
         g_fScoutRageUntil[victim] = 0.0;
         SetClientMoveMultiplier(victim, 1.0);
+        Market_ClearOwnedWeapons(victim);
     }
 
     if (IsValidClient(attacker) && IsValidClient(victim) && attacker != victim
@@ -2468,6 +2466,7 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
         if (attackerParticipates && victimParticipates)
         {
             AwardConventionalKill(attacker);
+            Market_AwardKill(attacker);
             if (g_iDoctrine[attacker] == Doctrine_Support && GetClientRole(attacker) == Role_Sniper)
                 GiveSniperCash(attacker, 1000, "enemy kill");
             AwardWarCredits(attacker, 1);
@@ -2755,6 +2754,7 @@ public Action Timer_SupportEffects(Handle timer)
         return Plugin_Continue;
 
     float now = GetGameTime();
+    Market_Tick(now);
     for (int client = 1; client <= MaxClients; client++)
     {
         if (!IsValidClient(client, true))
@@ -5171,26 +5171,24 @@ public Action Timer_ApplyManagedBotLoadout(Handle timer, any userId)
         }
     }
 
+    Market_InitializeClient(bot);
+    bool primaryBought = false;
     if (secondary[0] != '\0')
-        GivePlayerItem(bot, secondary);
+        Market_BuyByClass(bot, secondary, true);
     if (primary[0] != '\0')
-        GiveAndEquip(bot, primary);
-    else if (secondary[0] != '\0')
-    {
-        int pistol = GetPlayerWeaponSlot(bot, 1);
-        if (pistol > MaxClients && IsValidEntity(pistol))
-            EquipPlayerWeapon(bot, pistol);
-    }
+        primaryBought = Market_BuyByClass(bot, primary, true);
+    if (!primaryBought)
+        Market_BuyWeapon(bot, Market_MP5, true);
 
     if (kind == Reinforce_SAS_Shotgun)
     {
-        GivePlayerItem(bot, "weapon_hegrenade");
-        GivePlayerItem(bot, "weapon_flashbang");
-        GivePlayerItem(bot, "weapon_smokegrenade");
+        Market_BuyWeapon(bot, Market_HE, true);
+        Market_BuyWeapon(bot, Market_Flash, true);
+        Market_BuyWeapon(bot, Market_Smoke, true);
     }
     else if (kind == Reinforce_GIGN_Flash)
     {
-        GivePlayerItem(bot, "weapon_flashbang");
+        Market_BuyWeapon(bot, Market_Flash, true);
     }
 
     SetManagedBotHealth(bot, 300);
