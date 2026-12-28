@@ -1,91 +1,58 @@
-# How to test v0.7.3 on the Windows x64 CS:S listen server
+# How to test v0.7.4 on the Windows x64 CS:S listen server
 
-GitHub Actions run #47 compiled v0.7.3-dev3 with SourceMod 1.13.0-git7481: 0 errors and 231 warnings. Runtime tests are still pending.
+v0.7.4-dev1 restores native CS:S weapon/economy behavior and adds a native-radar VSAT path. Treat it as experimental until the checks below pass in the target listen server.
 
-## 1. Native CS:S buy HUD and dynamic prices
+## 1. Install and clean old market settings
 
-1. Back up `addons/sourcemod/plugins/css_mw2_doctrines.smx`, `cfg/sourcemod/css_mw2_doctrines.cfg` and `addons/sourcemod/data/cssmw2_market.kv` if it exists.
-2. Install the v0.7.3 plugin/config.
-3. Join a buy zone during buy time and use `!buy` or the normal CS:S buy key.
-4. Check the price labels for an M4A1, AWP, pistol and grenade. Buy one item and verify the cash deduction.
-5. Finish the round and check whether the locally adjusted prices change for the next round. Change map and verify the data file persists.
+1. Back up `addons/sourcemod/plugins/css_mw2_doctrines.smx` and `cfg/sourcemod/css_mw2_doctrines.cfg`.
+2. Replace the plugin with the v0.7.4 build and update the config to the supplied v0.7.4 version.
+3. Remove old `sm_cssmw2_market_*`, `sm_cssmw2_sentry3_rearm_cost` and `sm_cssmw2_dispenser_deploy_cost` lines from any existing config; those cvars are no longer registered.
+4. The plugin no longer reads or writes `addons/sourcemod/data/cssmw2_market.kv`; that stale data file may be deleted.
+5. Starting money now comes only from native CS:S `mp_startmoney`. Check that cvar if the balance still starts at an unexpected value.
 
-`!buy` delegates to the native CS:S `buymenu`; the plugin no longer draws a custom shop menu. The price integration is separate from the menu-opening command. A custom `.res` is not expected to be required just to open the stock buy HUD. If the native HUD opens but its displayed prices remain unchanged, send a screenshot and the relevant buy-menu resource file(s) so the VGUI display path can be checked.
+## 2. Native player weapons and pickups
 
-## 2. Engineer-only team ammo
+1. Join either team and allow the normal CS:S spawn loadout to appear.
+2. Choose a role with `!class`, then select a doctrine. Confirm the plugin does not remove or grant primary weapons, sidearms, grenades, armor or a defuse kit.
+3. Confirm CT USP / T Glock, knife and objective equipment behave as normal for the selected team.
+4. Drop a weapon, fill its inventory slot, then pick up another weapon. Confirm native CS:S replacement/pickup rules apply; the plugin must not block it.
+5. Use the normal CS:S buy-menu key (`B` by default) in a buy zone during buy time. Confirm the standard CS:S menu and prices are controlled by the game.
 
-1. Select an Engineer skin and choose either Conventional or Support.
-2. Use `!ks`. The Engineer should see `ENGINEER TEAM AMMO`; non-Engineer classes should not see the option.
-3. As Engineer, select it while alive with teammates who have purchased guns. It should top up reserve ammo for every living teammate on your team and charge the Engineer $350 once.
-4. Test `!ks ammo` and `!ammo` as Engineer; both should work. Test the same commands as another role; they must be rejected without charge.
-5. Confirm the action does not charge cash if no reserve ammo can be supplied.
-6. In Support doctrine, verify the existing Engineer tier-3 Portable Supply still works separately on its cooldown.
+## 3. Native bot weapon selection, progression and bot AI
 
-## 3. Ordinary bot weapons, progression and killstreak AI
+1. Set up ordinary quota bots on both teams, plus a managed reinforcement call-in.
+2. Observe several rounds and confirm the plugin no longer forces M4A1/MP5/AWP class loadouts. Weapon variety is controlled by native CS:S bot profiles and bot settings.
+3. Confirm bots do not get stuck with only a knife after native bot spawn/buy logic completes.
+4. Run `!mw2_botdiag`; inspect alive count, missing primary count, role mapping and doctrine state in chat/console.
+5. As a human with Conventional doctrine, kill an opposing bot and run `!loadout`; progress should rise by one. At the configured threshold (3 by default), reward stock should increase. As Support, confirm War Credits increase.
+6. Let ordinary bots fight opponents. Confirm they gain progress and automatically use their role-aware reward/Support actions after unlocking them.
 
-1. Set up ordinary CS:S quota bots on both teams (not just MW2 reinforcement call-ins).
-2. Let them spawn and inspect a mix of CT and T bots. Each living bot should have a primary firearm, a team starter pistol or role sidearm, and its knife. No ordinary bot should be left with only a knife.
-3. Run `!mw2_botdiag`. The chat summary should show `missing primary=0`, `unmapped role=0` and `no doctrine=0`; the server console/log should contain a per-bot role, doctrine, primary/secondary entity, kill progress and Conventional stock snapshot.
-4. As a human player with Conventional doctrine, kill an ordinary opposing bot and run `!loadout`. Kill progress should increase by one. At the first configured threshold (3 kills by default), a reward should be added to stock. Repeat as Support and confirm War Credits increase.
-5. Let ordinary bots fight opposing players/bots. Their kills should award their own progression. Conventional bots should automatically activate an available reward after unlocking it; Support bots should use their role ability after reaching the relevant credit tier.
-6. Check the server console/log for `Bot <name> activated Conventional reward slot` or `Bot <name> activated Support ability`. The AI intentionally does not use slot 4, which creates another reinforcement squad.
+## 4. Orbital VSAT radar
 
-## 4. Scout War Machine M1 control
+1. Use a Conventional recon sweep reward (Soldier, Sniper or Scout), or a Support Sniper/Scout hit-tag ability.
+2. During the 10-second sweep, opposing player positions should appear through CS:S's native radar, not as repeated chat lines with names and distances.
+3. Verify your team's opponents are revealed and that spotted contacts stop being forced after the timer expires.
+4. Check ordinary native radar spotting before/after VSAT to confirm the reveal does not remain permanently.
+5. If startup logs report a missing radar player-spot property or missing `cs_player_manager` hook, save the console output; radar behavior needs build-specific diagnosis.
 
-1. Use a Conventional Scout and unlock/activate the War Machine reward (Scout slot 3).
-2. Aim at a visible ground surface and hold M1.
-3. Confirm five explosive shells fire, with approximately 0.65 seconds between shots.
-4. Confirm ordinary primary fire is suppressed while the War Machine has ammunition, and resumes when all shells are spent.
-5. Test releasing M1, aiming at sky/invalid points, death and respawn.
+## 5. Free Engineer abilities and structures
 
-## 5. TF2 Level 3 sentry model and service
+1. As Engineer, open `!ks` in either doctrine and activate team ammo. It should be free, replenish living teammates and start a 60-second per-Engineer cooldown.
+2. Confirm non-Engineers cannot activate `!ks ammo` / `!ammo`.
+3. Deploy the Level 3 dispenser. It should be free, retain the 45-second cooldown, and service nearby teammates.
+4. Hit an allied Level 3 sentry with a friendly bullet or knife. It should repair/rearm without money; the service throttle still applies.
 
-1. Copy the extracted `models/buildables/` files to `cstrike/models/buildables/`.
-2. Copy the supplied VMT files to `cstrike/materials/models/buildables/`.
-3. Start a fresh map. The plugin selects `models/buildables/sentry3.mdl` when present; otherwise it falls back to the HL2 floor turret.
-4. Deploy a Level 3 sentry. Check base orientation, turret aim pitch/yaw, idle search, `fire` animation, `fire_rocket` animation, target filtering, health and expiry.
-5. Hit the allied sentry with bullets and with your knife. Each accepted service hit should restore up to 40 shells, 8 rockets and 45 HP (capped at 216) for $300, with a short service cooldown.
-6. Ask an enemy to shoot the sentry and verify that enemy damage still destroys it.
+## 6. Support Sniper rifle damage
 
-The supplied model archive includes `sentry3.mdl`, `.vvd`, `.dx90.vtx` and `.phy` companions, and `sentry3_rockets.mdl` with its companions. The model's compiled data contains `idle_off`, `fire`, `fire_rocket` sequences and `aim_pitch` / `aim_yaw` pose parameters. The controller now requests those sequences and sets those pose parameters. Live testing is still required to confirm the CS:S prop animation path behaves correctly.
+1. Select Support Sniper and earn the appropriate Support tier.
+2. Compare damage with M4A1/AK-47/AUG/SG552/FAMAS/Galil/G3SG1/SG550.
+3. Confirm the bonus does not apply to AWP or Scout.
+4. Check different armor and hitgroups; record observed damage for tuning.
 
-## 6. Engineer dispenser
+## 7. Preserved feature regression tests
 
-1. Use an Engineer and open `!ks`.
-2. Select `Deploy LEVEL 3 DISPENSER`. It costs $1,200 and has a 45-second deployment cooldown; an Engineer can have only one active dispenser at a time.
-3. Aim at visible floor geometry before selecting the menu entry.
-4. Stand near the dispenser with damaged health, low armor and a purchased weapon. Confirm it restores 8 HP/sec, 4 armor/sec and reserve ammo once per second to living teammates within 320 units.
-5. Verify teammate-only support, 300 HP, 180-second lifetime and enemy bullet destruction.
-
-## 7. Skin/loadout and help regression tests
-
-- Confirm default primary weapons and grenades are stripped after role detection, including before doctrine selection.
-- Confirm the native CT USP / T Glock starter pistol remains usable and does not trigger the market's unpurchased-weapon guard.
-- Buy a different sidearm; confirm it replaces the starter pistol and the purchase is charged/tracked once.
-- Confirm class/role selection does not grant an assault suit, CT defuse kit, primary firearm or grenade.
-- Change to another standard player skin and use `!class`; old purchased firearms/grenades should be removed and doctrine selection should reset.
-- `!help` should show command actions, not keybind suggestions. `!kshelp` remains a help alias.
-- `!ks 1-4` should continue selecting Conventional rewards or Support tiers.
-
-## 8. TF2 buildables assets supplied so far
-
-The two uploaded RARs are complementary:
-
-- Model RAR: `sentry3.mdl`, `sentry3.vvd`, `sentry3.dx90.vtx`, `sentry3.phy`, `sentry3_rockets.*`, `dispenser_lvl3.*`, plus other buildable models.
-- Material RAR: 60 VMT definitions.
-
-**Outstanding: VTF texture images.** The material RAR contains VMT definitions but no `.vtf` textures. The sentry3 VMTs refer to at least:
-
-- `materials/models/buildables/sentry3/Sentry3.vtf`
-- `materials/models/buildables/sentry3/Sentry3_normal.vtf`
-- `materials/models/buildables/sentry3/Sentry3_blue.vtf`
-- `materials/models/buildables/sentry3/4rockets.vtf`
-- `materials/models/buildables/sentry1/Sentry1_lightwarp.vtf`
-
-The dispenser VMTs also refer to base, blue, phong-mask, screen and upgrade textures under `materials/models/buildables/dispenser/`. Please supply the `materials/models/buildables/` VTF tree from your TF2 installation (at minimum the sentry3 and dispenser texture files above). The current archives already cover the model/companion and VMT portions; there is no need to re-upload those.
-
-Do not upload the entire TF2 installation or commit Valve-owned binaries to GitHub. Keep these assets local to the test server.
-
-## 9. Existing scripted vehicle support
-
-The APC, Helicopter and Gunship call-ins are existing scripted managed assets. They can be reskinned separately; no Skeleton NPC implementation is required for this vehicle-support path.
+- Conventional and Support doctrine menus still open with `!ks` / `!perks`.
+- Conventional stock and Support War Credits still persist through rounds; deaths still halve kill progress.
+- Scout War Machine fires five shells with M1 and returns normal fire after depletion.
+- Sentry animation/aim, dispenser service, APC/aircraft assets and managed reinforcement lifetimes remain functional.
+- Keep the v0.7.4 PR in draft until native weapon, radar and progression behavior has been exercised in the listen server.

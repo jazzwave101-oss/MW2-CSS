@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.3-dev3"
+#define PLUGIN_VERSION "0.7.4-dev1"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -197,8 +197,6 @@ enum AirAttackType
     AirAttack_MixedAssault
 };
 
-#include "mw2_economy"
-
 ConVar g_cvEnabled;
 ConVar g_cvKillThreshold[REWARD_SLOTS];
 ConVar g_cvAssistDamage;
@@ -253,7 +251,6 @@ ConVar g_cvSentry3RocketInterval;
 ConVar g_cvSentry3ShellAmmo;
 ConVar g_cvSentry3RearmShells;
 ConVar g_cvSentry3RearmRockets;
-ConVar g_cvSentry3RearmCost;
 ConVar g_cvDispenserModel;
 ConVar g_cvDispenserHealth;
 ConVar g_cvDispenserRadius;
@@ -261,8 +258,8 @@ ConVar g_cvDispenserHealPerTick;
 ConVar g_cvDispenserArmorPerTick;
 ConVar g_cvDispenserAmmoInterval;
 ConVar g_cvDispenserLifetime;
-ConVar g_cvDispenserDeployCost;
 ConVar g_cvDispenserCooldown;
+ConVar g_cvEngineerTeamAmmoCooldown;
 
 int g_iRole[MAXPLAYERS + 1];
 int g_iDoctrine[MAXPLAYERS + 1];
@@ -281,8 +278,13 @@ float g_fSupportCooldown[MAXPLAYERS + 1];
 float g_fDamageBoostUntil[MAXPLAYERS + 1];
 float g_fWarMachineNextShot[MAXPLAYERS + 1];
 float g_fNextDispenserDeploy[MAXPLAYERS + 1];
+float g_fNextEngineerTeamAmmo[MAXPLAYERS + 1];
 float g_fSpeedBuffUntil[MAXPLAYERS + 1];
 float g_fNextMedicAura[MAXPLAYERS + 1];
+float g_fVSATActiveUntil[4];
+float g_fVSATSpottedUntil[4][MAXPLAYERS + 1];
+int g_iRadarSpotOffset = -1;
+bool g_bRadarManagerHooked;
 float g_fScoutRageUntil[MAXPLAYERS + 1];
 float g_vRecentTeamSpawn[4][3];
 bool g_bRecentTeamSpawnValid[4];
@@ -485,7 +487,6 @@ public void OnPluginStart()
     g_cvSentry3ShellAmmo = CreateConVar("sm_cssmw2_sentry3_shell_ammo", "200", "Shell ammunition carried by a Level 3 sentry.", FCVAR_NONE, true, 0.0, true, 1000.0);
     g_cvSentry3RearmShells = CreateConVar("sm_cssmw2_sentry3_rearm_shells", "40", "Shells restored by one friendly sentry service hit.", FCVAR_NONE, true, 1.0, true, 200.0);
     g_cvSentry3RearmRockets = CreateConVar("sm_cssmw2_sentry3_rearm_rockets", "8", "Rockets restored by one friendly sentry service hit.", FCVAR_NONE, true, 0.0, true, 20.0);
-    g_cvSentry3RearmCost = CreateConVar("sm_cssmw2_sentry3_rearm_cost", "300", "Market cash cost for one friendly-hit Level 3 sentry service action.", FCVAR_NONE, true, 0.0, true, 5000.0);
     g_cvDispenserModel = CreateConVar("sm_cssmw2_model_dispenser", "models/buildables/dispenser_lvl3.mdl", "TF2 Level 3 Engineer dispenser model; requires local model and material files.");
     g_cvDispenserHealth = CreateConVar("sm_cssmw2_dispenser_health", "300.0", "Engineer dispenser health.", FCVAR_NONE, true, 50.0, true, 2000.0);
     g_cvDispenserRadius = CreateConVar("sm_cssmw2_dispenser_radius", "320.0", "Radius of the Engineer dispenser's healing and ammo aura.", FCVAR_NONE, true, 64.0, true, 1000.0);
@@ -493,12 +494,14 @@ public void OnPluginStart()
     g_cvDispenserArmorPerTick = CreateConVar("sm_cssmw2_dispenser_armor", "4", "Armor restored per second to each nearby teammate.", FCVAR_NONE, true, 0.0, true, 25.0);
     g_cvDispenserAmmoInterval = CreateConVar("sm_cssmw2_dispenser_ammo_interval", "1.0", "Seconds between dispenser reserve-ammo top-ups.", FCVAR_NONE, true, 0.25, true, 10.0);
     g_cvDispenserLifetime = CreateConVar("sm_cssmw2_dispenser_lifetime", "180.0", "Lifetime of a deployed Engineer dispenser.", FCVAR_NONE, true, 15.0, true, 900.0);
-    g_cvDispenserDeployCost = CreateConVar("sm_cssmw2_dispenser_deploy_cost", "1200", "Market cash cost to deploy an Engineer dispenser.", FCVAR_NONE, true, 0.0, true, 10000.0);
     g_cvDispenserCooldown = CreateConVar("sm_cssmw2_dispenser_cooldown", "45.0", "Seconds between Engineer dispenser deployments.", FCVAR_NONE, true, 1.0, true, 300.0);
+    g_cvEngineerTeamAmmoCooldown = CreateConVar("sm_cssmw2_engineer_team_ammo_cooldown", "60.0", "Cooldown between free whole-team ammo resupplies by an Engineer.", FCVAR_NONE, true, 5.0, true, 600.0);
     g_cvBotQuotaMode = FindConVar("bot_quota_mode");
     g_cvBotQuota = FindConVar("bot_quota");
-
-    Market_OnPluginStart();
+    g_iRadarSpotOffset = FindSendPropOffs("CCSPlayerResource", "m_bPlayerSpotted");
+    if (g_iRadarSpotOffset < 0)
+        LogError("[CSS-MW2] CS:S radar player-spot property was not found; VSAT needs runtime validation.");
+    RegConsoleCmd("sm_ammo", CmdEngineerTeamAmmo, "Engineer-only free team ammo resupply.");
     AutoExecConfig(true, "css_mw2_doctrines");
 
     RegConsoleCmd("sm_class", Cmd_Class, "Show the doctrine role mapped to your current CS:S player skin.");
@@ -536,7 +539,6 @@ public void OnPluginStart()
         if (IsClientInGame(client))
         {
             SDKHook(client, SDKHook_OnTakeDamage, OnTakeDamage);
-            Market_OnClientPutInServer(client);
         }
     }
 
@@ -545,7 +547,12 @@ public void OnPluginStart()
 
 public void OnMapStart()
 {
-    Market_OnMapStart();
+    for (int team = 0; team < 4; team++)
+    {
+        g_fVSATActiveUntil[team] = 0.0;
+        for (int target = 1; target <= MaxClients; target++)
+            g_fVSATSpottedUntil[team][target] = 0.0;
+    }
     for (int team = 0; team < 4; team++)
     {
         g_bRecentTeamSpawnValid[team] = false;
@@ -559,11 +566,13 @@ public void OnMapStart()
     PrecacheMW2Models();
     LoadModelMaterialDownloadManifest();
     CreateTimer(0.25, Timer_ScanMapTargets, _, TIMER_FLAG_NO_MAPCHANGE);
+    g_bRadarManagerHooked = false;
+    if (g_iRadarSpotOffset >= 0)
+        CreateTimer(0.25, Timer_HookRadarManager, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void OnMapEnd()
 {
-    Market_OnMapEnd();
     for (int zone = 0; zone < MAX_ACTIVE_ZONES; zone++) g_bManagedZoneActive[zone] = false;
     for (int entity = MaxClients + 1; entity < MW2_MAX_ASSET_ENTS; entity++)
     {
@@ -587,7 +596,6 @@ public void OnClientPutInServer(int client)
     ResetClientState(client);
     ResetManagedBotState(client);
     SDKHook(client, SDKHook_OnTakeDamage, OnTakeDamage);
-    Market_OnClientPutInServer(client);
     CreateTimer(0.25, Timer_SetHL2PlayerTargetName, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 }
 
@@ -604,7 +612,6 @@ public void OnClientDisconnect(int client)
 
 void ResetClientState(int client)
 {
-    Market_ResetClientState(client);
     g_iRole[client] = Role_None;
     g_iDoctrine[client] = Doctrine_None;
     g_fKillProgress[client] = 0;
@@ -619,6 +626,7 @@ void ResetClientState(int client)
     g_fDamageBoostUntil[client] = 0.0;
     g_fWarMachineNextShot[client] = 0.0;
     g_fNextDispenserDeploy[client] = 0.0;
+    g_fNextEngineerTeamAmmo[client] = 0.0;
     g_fSpeedBuffUntil[client] = 0.0;
     g_fNextMedicAura[client] = 0.0;
     g_fScoutRageUntil[client] = 0.0;
@@ -806,13 +814,13 @@ void GetConventionalRewardDescription(int role, int slot, char[] buffer, int max
     {
         switch (role)
         {
-            case Role_Soldier: strcopy(buffer, maxlen, "Calls in two 300-HP GIGN MP5/Five-SeveN bots carrying flashbangs.");
-            case Role_Pyro: strcopy(buffer, maxlen, "Calls in three 300-HP GSG-9 MP5 bots.");
-            case Role_Sniper: strcopy(buffer, maxlen, "Calls in two 300-HP SAS XM1014 bots; each carries HE, flash and smoke grenades.");
-            case Role_Medic: strcopy(buffer, maxlen, "Calls in two 300-HP SEALS M4A1 bots.");
-            case Role_Heavy: strcopy(buffer, maxlen, "Calls in two 300-HP Arctic Avengers AWP bots.");
+            case Role_Soldier: strcopy(buffer, maxlen, "Calls in two 300-HP GIGN reinforcement bots using native CS:S weapon selection.");
+            case Role_Pyro: strcopy(buffer, maxlen, "Calls in three 300-HP GSG-9 reinforcement bots using native CS:S weapon selection.");
+            case Role_Sniper: strcopy(buffer, maxlen, "Calls in two 300-HP SAS reinforcement bots using native CS:S weapon selection.");
+            case Role_Medic: strcopy(buffer, maxlen, "Calls in two 300-HP SEALS reinforcement bots using native CS:S weapon selection.");
+            case Role_Heavy: strcopy(buffer, maxlen, "Calls in two 300-HP Arctic Avengers reinforcement bots using native CS:S weapon selection.");
             case Role_Demoman: strcopy(buffer, maxlen, "Unleashes 15 classic HL2 zombies with 300 HP each; hostile to CT players. Requires NPCs-in-CS:S on Linux.");
-            case Role_Engineer: strcopy(buffer, maxlen, "Calls in two 300-HP Elite Crew M249 bots.");
+            case Role_Engineer: strcopy(buffer, maxlen, "Calls in two 300-HP Elite Crew reinforcement bots using native CS:S weapon selection.");
             case Role_Scout: strcopy(buffer, maxlen, "Calls in one 300-HP HL2 Antlion Guard allied to T and hostile to CT. Requires NPCs-in-CS:S on Linux.");
             default: strcopy(buffer, maxlen, "Calls in a skin-matched reinforcement unit.");
         }
@@ -1214,7 +1222,7 @@ public Action Cmd_Killstreak(int client, int args)
     GetCmdArg(1, arg, sizeof(arg));
     if (StrEqual(arg, "ammo", false) || StrEqual(arg, "resupply", false))
     {
-        Market_RefillTeamAmmo(client);
+        RefillEngineerTeamAmmo(client);
         return Plugin_Handled;
     }
     if (StrEqual(arg, "dispenser", false))
@@ -1416,14 +1424,14 @@ void ShowKillstreakMenu(int client)
     {
         char ammoInfo[24], ammoLabel[96];
         strcopy(ammoInfo, sizeof(ammoInfo), "team_ammo");
-        Format(ammoLabel, sizeof(ammoLabel), "ENGINEER TEAM AMMO | $%d | all living teammates", Market_GetTeamAmmoCost());
+        Format(ammoLabel, sizeof(ammoLabel), "ENGINEER TEAM AMMO | free | %.0fs cooldown", g_cvEngineerTeamAmmoCooldown.FloatValue);
         menu.AddItem(ammoInfo, ammoLabel);
     }
 
     if (role == Role_Engineer)
     {
         char dispenserLabel[96];
-        Format(dispenserLabel, sizeof(dispenserLabel), "Deploy LEVEL 3 DISPENSER | $%d", g_cvDispenserDeployCost.IntValue);
+        Format(dispenserLabel, sizeof(dispenserLabel), "Deploy LEVEL 3 DISPENSER | free | %.0fs cooldown", g_cvDispenserCooldown.FloatValue);
         menu.AddItem("dispenser", dispenserLabel);
     }
     menu.ExitButton = true;
@@ -1437,7 +1445,7 @@ public int MenuHandler_Killstreak(Menu menu, MenuAction action, int client, int 
         char info[24];
         menu.GetItem(item, info, sizeof(info));
         if (StrEqual(info, "team_ammo", false))
-            Market_RefillTeamAmmo(client);
+            RefillEngineerTeamAmmo(client);
         else if (StrEqual(info, "dispenser", false))
             DeployEngineerDispenser(client);
         else
@@ -1476,14 +1484,14 @@ void ShowPerksMenu(int client)
     if (role == Role_Engineer)
     {
         char ammoLabel[96];
-        Format(ammoLabel, sizeof(ammoLabel), "ENGINEER TEAM AMMO | $%d | all living teammates", Market_GetTeamAmmoCost());
+        Format(ammoLabel, sizeof(ammoLabel), "ENGINEER TEAM AMMO | free | %.0fs cooldown", g_cvEngineerTeamAmmoCooldown.FloatValue);
         menu.AddItem("team_ammo", ammoLabel);
     }
 
     if (role == Role_Engineer)
     {
         char dispenserLabel[96];
-        Format(dispenserLabel, sizeof(dispenserLabel), "Deploy LEVEL 3 DISPENSER | $%d", g_cvDispenserDeployCost.IntValue);
+        Format(dispenserLabel, sizeof(dispenserLabel), "Deploy LEVEL 3 DISPENSER | free | %.0fs cooldown", g_cvDispenserCooldown.FloatValue);
         menu.AddItem("dispenser", dispenserLabel);
     }
     menu.ExitButton = true;
@@ -1537,7 +1545,7 @@ public int MenuHandler_Perks(Menu menu, MenuAction action, int client, int item)
         char info[24];
         menu.GetItem(item, info, sizeof(info));
         if (StrEqual(info, "team_ammo", false))
-            Market_RefillTeamAmmo(client);
+            RefillEngineerTeamAmmo(client);
         else if (StrEqual(info, "dispenser", false))
             DeployEngineerDispenser(client);
         else
@@ -2014,8 +2022,8 @@ void ExecuteNonTargetReward(int client, int role, int slot)
 
     if (role == Role_Soldier && slot == 0)
     {
-        AnnounceNearbyEnemies(client, 2200.0);
-        PrintToChatTeam(client, "\x04[MW2]\x01 Combat Recon Sweep complete. Contacts have been marked for your team for 10 seconds.");
+        ActivateTeamVSAT(client, 10.0);
+
     }
     else if (role == Role_Pyro && slot == 2)
     {
@@ -2030,7 +2038,7 @@ void ExecuteNonTargetReward(int client, int role, int slot)
     }
     else if (role == Role_Sniper && slot == 0)
     {
-        AnnounceNearbyEnemies(client, 1800.0);
+        ActivateTeamVSAT(client, 10.0);
     }
     else if (role == Role_Sniper && slot == 2)
     {
@@ -2071,8 +2079,7 @@ void ExecuteNonTargetReward(int client, int role, int slot)
     }
     else if (role == Role_Scout && slot == 0)
     {
-        AnnounceNearbyEnemies(client, 1900.0);
-        PrintToChatTeam(client, "\x04[MW2]\x01 Detection Beacon swept the area. Enemy contacts receive team-only 10-second world markers.");
+        ActivateTeamVSAT(client, 10.0);
     }
     else if (role == Role_Scout && slot == 1)
     {
@@ -2097,16 +2104,6 @@ void ExecuteNonTargetReward(int client, int role, int slot)
         SetArmorValue(client, 100);
         g_fSpeedBuffUntil[client] = GetGameTime() + 6.0;
     }
-}
-
-void GiveSniperCash(int client, int amount, const char[] reason)
-{
-    if (!IsValidClient(client) || amount <= 0 || !HasEntProp(client, Prop_Send, "m_iAccount"))
-        return;
-    int current = GetEntProp(client, Prop_Send, "m_iAccount");
-    int updated = MinInt(current + amount, 16000);
-    SetEntProp(client, Prop_Send, "m_iAccount", updated);
-    PrintToChat(client, "\x04[MW2]\x01 Sniper contract: +$%d (%s). Balance: $%d.", updated - current, reason, updated);
 }
 
 void AwardConventionalKill(int client)
@@ -2238,7 +2235,7 @@ void ActivateSupportUltimate(int client, int role)
         }
         case Role_Sniper:
         {
-            AnnounceNearbyEnemies(client, 1800.0);
+            ActivateTeamVSAT(client, 10.0);
         }
         case Role_Medic:
         {
@@ -2312,7 +2309,6 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
     if (!IsValidClient(client))
         return;
 
-    Market_InitializeClient(client);
 
     if (SetHL2NPCPlayerTargetName(client))
         RefreshManagedHL2NPCRelationships();
@@ -2375,10 +2371,6 @@ public Action Timer_ApplyLoadout(Handle timer, any userId)
         }
     }
 
-    // Remove CS:S/default loadout weapons as soon as a role is detected,
-    // even while the player is waiting to choose a doctrine.
-    StripUnpurchasedStartWeapons(client);
-
     if (g_iDoctrine[client] == Doctrine_None)
     {
         if (IsFakeClient(client))
@@ -2393,49 +2385,13 @@ public Action Timer_ApplyLoadout(Handle timer, any userId)
     // Clear any movement multiplier left by a previous role/doctrine before
     // the Support timer reapplies the currently selected passive bonus.
     SetClientMoveMultiplier(client, 1.0);
-    Market_InitializeClient(client);
     ApplyRoleLoadout(client);
     if (IsFakeClient(client))
     {
-        Market_EquipBotRole(client, GetClientRole(client));
         g_fManagedBotNextKillstreak[client] = GetGameTime() + GetRandomFloat(5.0, 10.0);
     }
     ApplySpawnPassives(client);
     return Plugin_Stop;
-}
-
-void RemoveWeaponSlot(int client, int slot)
-{
-    int weapon = GetPlayerWeaponSlot(client, slot);
-    if (weapon > MaxClients && IsValidEntity(weapon))
-    {
-        RemovePlayerItem(client, weapon);
-        RemoveEntity(weapon);
-    }
-}
-
-void StripUnpurchasedStartWeapons(int client)
-{
-    if (!IsValidClient(client, true))
-        return;
-
-    Market_ClearOwnedWeapons(client);
-    // Primaries and grenades must be purchased. Keep the native team starter
-    // pistol (CT USP / T Glock), plus the normal knife and objective C4.
-    RemoveWeaponSlot(client, 0);
-
-    int sidearm = GetPlayerWeaponSlot(client, 1);
-    if (sidearm > MaxClients && IsValidEntity(sidearm))
-    {
-        char classname[64];
-        if (!GetEntityClassname(sidearm, classname, sizeof(classname))
-            || !Market_IsDefaultStarterPistol(client, classname))
-        {
-            RemoveWeaponSlot(client, 1);
-        }
-    }
-
-    RemoveWeaponSlot(client, 3);
 }
 
 void ApplyRoleLoadout(int client)
@@ -2447,118 +2403,6 @@ void ApplyRoleLoadout(int client)
     // assault suit, defuse kit, firearm or grenade as a free class loadout.
     // CS:S supplies the normal knife and team starter pistol itself.
     g_iHERemaining[client] = 0;
-}
-
-void GetRoleLoadout(int role, int doctrine, char[] primary, int pMax, char[] secondary, int sMax)
-{
-    strcopy(primary, pMax, "weapon_m4a1");
-    strcopy(secondary, sMax, "weapon_usp");
-
-    switch (role)
-    {
-        case Role_Soldier:
-        {
-            strcopy(primary, pMax, "weapon_m4a1");
-            strcopy(secondary, sMax, "weapon_usp");
-        }
-        case Role_Pyro:
-        {
-            if (doctrine == Doctrine_Conventional) strcopy(primary, pMax, "weapon_xm1014");
-            else strcopy(primary, pMax, "weapon_mp5navy");
-            strcopy(secondary, sMax, "weapon_usp");
-        }
-        case Role_Sniper:
-        {
-            // The Sniper's defining weapon is the AWP in both doctrines.
-            // Support adds a kill/round cash economy to sustain its purchase.
-            strcopy(primary, pMax, "weapon_awp");
-            strcopy(secondary, sMax, "weapon_usp");
-        }
-        case Role_Medic:
-        {
-            strcopy(primary, pMax, "weapon_mp5navy");
-            strcopy(secondary, sMax, "weapon_usp");
-        }
-        case Role_Heavy:
-        {
-            if (doctrine == Doctrine_Conventional) strcopy(primary, pMax, "weapon_m249");
-            else strcopy(primary, pMax, "weapon_xm1014");
-            strcopy(secondary, sMax, "weapon_deagle");
-        }
-        case Role_Demoman:
-        {
-            if (doctrine == Doctrine_Conventional)
-            {
-                strcopy(primary, pMax, "weapon_ak47");
-                strcopy(secondary, sMax, "weapon_deagle");
-            }
-            else
-            {
-                // Demoknight trades firearms for knife mobility and explosives.
-                primary[0] = '\0';
-                secondary[0] = '\0';
-            }
-        }
-        case Role_Engineer:
-        {
-            if (doctrine == Doctrine_Conventional) strcopy(primary, pMax, "weapon_sg552");
-            else strcopy(primary, pMax, "weapon_ump45");
-            strcopy(secondary, sMax, "weapon_p228");
-        }
-        case Role_Scout:
-        {
-            if (doctrine == Doctrine_Conventional) strcopy(primary, pMax, "weapon_mac10");
-            else strcopy(primary, pMax, "weapon_p90");
-            strcopy(secondary, sMax, "weapon_glock");
-        }
-    }
-}
-
-void GiveRoleGrenades(int client, int role, int doctrine)
-{
-    if (role == Role_Pyro)
-    {
-        GivePlayerItem(client, "weapon_smokegrenade");
-        GivePlayerItem(client, "weapon_hegrenade");
-    }
-    else if (role == Role_Sniper)
-    {
-        GivePlayerItem(client, "weapon_flashbang");
-    }
-    else if (role == Role_Medic)
-    {
-        GivePlayerItem(client, "weapon_smokegrenade");
-    }
-    else if (role == Role_Heavy && doctrine == Doctrine_Support)
-    {
-        GivePlayerItem(client, "weapon_flashbang");
-    }
-    else if (role == Role_Demoman)
-    {
-        GiveGrenade(client, "weapon_hegrenade", doctrine == Doctrine_Conventional ? 2 : 1);
-    }
-    else if (role == Role_Engineer)
-    {
-        GivePlayerItem(client, "weapon_hegrenade");
-    }
-    else if (role == Role_Scout)
-    {
-        GivePlayerItem(client, "weapon_flashbang");
-    }
-}
-
-void GiveGrenade(int client, const char[] classname, int count)
-{
-    if (count <= 0)
-        return;
-    int grenade = GivePlayerItem(client, classname);
-    if (grenade <= MaxClients || !IsValidEntity(grenade))
-        return;
-    int ammoType = -1;
-    if (HasEntProp(grenade, Prop_Send, "m_iPrimaryAmmoType"))
-        ammoType = GetEntProp(grenade, Prop_Send, "m_iPrimaryAmmoType");
-    if (ammoType >= 0 && HasEntProp(client, Prop_Send, "m_iAmmo"))
-        SetEntProp(client, Prop_Send, "m_iAmmo", count, 4, ammoType);
 }
 
 void SetClientHEAmmo(int client, int count)
@@ -2643,7 +2487,6 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
         g_fSpeedBuffUntil[victim] = 0.0;
         g_fScoutRageUntil[victim] = 0.0;
         SetClientMoveMultiplier(victim, 1.0);
-        Market_ClearOwnedWeapons(victim);
     }
 
     if (IsValidClient(attacker) && IsValidClient(victim) && attacker != victim
@@ -2653,10 +2496,7 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
         // filter ignored their deaths unless they were our MW2R_ reinforcements,
         // so human players never earned progress by killing normal CS:S bots.
         AwardConventionalKill(attacker);
-        Market_AwardKill(attacker);
-        if (g_iDoctrine[attacker] == Doctrine_Support && GetClientRole(attacker) == Role_Sniper)
-            GiveSniperCash(attacker, 1000, "enemy kill");
-        AwardWarCredits(attacker, 1);
+            AwardWarCredits(attacker, 1);
         AwardAssistCredits(victim, attacker);
     }
     ClearDamageForVictim(victim);
@@ -2679,10 +2519,8 @@ public Action Timer_ClearRoundEndingFlag(Handle timer)
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
     g_bRoundEnding = false;
-    Market_OnRoundStart();
     // Reward stock, War Credits and half-kill progress carry through round transitions.
     CreateTimer(1.0, Timer_ShowRoundDoctrineMenus, _, TIMER_FLAG_NO_MAPCHANGE);
-    CreateTimer(1.25, Timer_RoundSniperBonus, _, TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public Action Timer_ShowRoundDoctrineMenus(Handle timer)
@@ -2695,17 +2533,6 @@ public Action Timer_ShowRoundDoctrineMenus(Handle timer)
             AssignRoleFromPlayerSkin(client, false);
         if (GetClientRole(client) != Role_None)
             ShowDoctrineMenu(client, true);
-    }
-    return Plugin_Stop;
-}
-
-public Action Timer_RoundSniperBonus(Handle timer)
-{
-    for (int client = 1; client <= MaxClients; client++)
-    {
-        if (IsValidClient(client, true) && !IsFakeClient(client)
-            && g_iDoctrine[client] == Doctrine_Support && GetClientRole(client) == Role_Sniper)
-            GiveSniperCash(client, 1500, "round bonus");
     }
     return Plugin_Stop;
 }
@@ -2790,8 +2617,7 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
         GetClientWeapon(attacker, weapon, sizeof(weapon));
         if (IsSniperWeapon(weapon) && GetSupportTierForCredits(g_iWarCredits[attacker][role]) >= 3)
         {
-            PrintToChatTeam(attacker, "\x04[MW2]\x01 Recon tag: %N marked %N for 10 seconds.", attacker, victim);
-            StartReconMarker(attacker, victim, 10.0);
+            MarkVSATContact(attacker, victim, 10.0);
         }
     }
     else if (role == Role_Scout && g_iDoctrine[attacker] == Doctrine_Support)
@@ -2800,7 +2626,7 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
         GetClientWeapon(attacker, weapon, sizeof(weapon));
         if (IsSMGWeapon(weapon)
             && GetSupportTierForCredits(g_iWarCredits[attacker][role]) >= 3)
-            PrintToChatTeam(attacker, "\x04[MW2]\x01 Target marked: %N.", victim);
+            MarkVSATContact(attacker, victim, 10.0);
     }
 
     // Fat Scout: one small blast for the first damage event of each shotgun
@@ -2901,7 +2727,7 @@ public Action OnTakeDamage(int victim, int &attacker, int &inflictor, float &dam
         {
             char weapon[32];
             GetClientWeapon(attacker, weapon, sizeof(weapon));
-            if (IsSniperWeapon(weapon))
+            if (IsRifleWeapon(weapon))
             {
                 int tier = GetSupportTierForCredits(g_iWarCredits[attacker][attackerRole]);
                 damage *= (tier >= 2) ? 1.30 : 1.18;
@@ -2941,7 +2767,6 @@ public Action Timer_SupportEffects(Handle timer)
         return Plugin_Continue;
 
     float now = GetGameTime();
-    Market_Tick(now);
     for (int client = 1; client <= MaxClients; client++)
     {
         if (!IsValidClient(client, true))
@@ -3054,6 +2879,18 @@ bool IsSniperWeapon(const char[] weapon)
         || StrEqual(weapon, "weapon_sg550", false) || StrEqual(weapon, "sg550", false);
 }
 
+bool IsRifleWeapon(const char[] weapon)
+{
+    return StrEqual(weapon, "weapon_m4a1", false) || StrEqual(weapon, "m4a1", false)
+        || StrEqual(weapon, "weapon_ak47", false) || StrEqual(weapon, "ak47", false)
+        || StrEqual(weapon, "weapon_aug", false) || StrEqual(weapon, "aug", false)
+        || StrEqual(weapon, "weapon_sg552", false) || StrEqual(weapon, "sg552", false)
+        || StrEqual(weapon, "weapon_famas", false) || StrEqual(weapon, "famas", false)
+        || StrEqual(weapon, "weapon_galil", false) || StrEqual(weapon, "galil", false)
+        || StrEqual(weapon, "weapon_g3sg1", false) || StrEqual(weapon, "g3sg1", false)
+        || StrEqual(weapon, "weapon_sg550", false) || StrEqual(weapon, "sg550", false);
+}
+
 void PrintToChatTeam(int sender, const char[] message, any ...)
 {
     if (!IsValidClient(sender))
@@ -3129,8 +2966,7 @@ bool AssignRoleFromPlayerSkin(int client, bool announce)
         g_fDamageBoostUntil[client] = 0.0;
         g_fSpeedBuffUntil[client] = 0.0;
         SetClientMoveMultiplier(client, 1.0);
-        // A live class/skin change immediately removes the old class' free guns.
-        StripUnpurchasedStartWeapons(client);
+
     }
     if (announce)
     {
@@ -3392,16 +3228,6 @@ void ServiceManagedSentry(int entity, int client)
     if (!needsService)
         return;
 
-    Market_InitializeClient(client);
-    int cost = g_cvSentry3RearmCost.IntValue;
-    int cash = Market_GetCash(client);
-    if (cash < cost)
-    {
-        PrintToChat(client, "\x04[MW2 Sentry]\x01 Sentry service costs $%d; your balance is $%d. Hit it again after earning more cash.",
-            cost, cash);
-        return;
-    }
-
     g_iManagedAssetSentryShellAmmo[entity] = MinInt(maxShells,
         oldShells + g_cvSentry3RearmShells.IntValue);
     g_iManagedAssetSentryRocketAmmo[entity] = MinInt(maxRockets,
@@ -3410,11 +3236,10 @@ void ServiceManagedSentry(int entity, int client)
     if (HasEntProp(entity, Prop_Data, "m_iHealth"))
         SetEntProp(entity, Prop_Data, "m_iHealth", RoundToCeil(g_fManagedAssetHealth[entity]));
 
-    Market_SetCash(client, cash - cost);
-    PrintToChat(client, "\x04[MW2 Sentry]\x01 Sentry serviced by your hit: %d/%d shells, %d/%d rockets, %.0f/216 HP. Paid $%d.",
+    PrintToChat(client, "\x04[MW2 Sentry]\x01 Sentry serviced: %d/%d shells, %d/%d rockets, %.0f/216 HP.",
         g_iManagedAssetSentryShellAmmo[entity], maxShells,
         g_iManagedAssetSentryRocketAmmo[entity], maxRockets,
-        g_fManagedAssetHealth[entity], cost);
+        g_fManagedAssetHealth[entity]);
 }
 
 public Action OnManagedAssetTakeDamage(int entity, int &attacker, int &inflictor, float &damage, int &damagetype)
@@ -4772,15 +4597,6 @@ bool DeployEngineerDispenser(int client)
         }
     }
 
-    int cost = g_cvDispenserDeployCost.IntValue;
-    Market_InitializeClient(client);
-    int cash = Market_GetCash(client);
-    if (cash < cost)
-    {
-        PrintToChat(client, "\x04[MW2 Dispenser]\x01 Deployment costs $%d; your balance is $%d.", cost, cash);
-        return false;
-    }
-
     float origin[3], angles[3];
     if (!GetCrosshairGroundPoint(client, origin))
     {
@@ -4802,7 +4618,6 @@ bool DeployEngineerDispenser(int client)
     if (HasEntProp(dispenser, Prop_Send, "m_nSkin"))
         SetEntProp(dispenser, Prop_Send, "m_nSkin", (GetClientTeam(client) == TEAM_CT) ? 1 : 0);
     g_fManagedAssetNextAttack[dispenser] = now + g_cvDispenserAmmoInterval.FloatValue;
-    Market_SetCash(client, cash - cost);
     g_fNextDispenserDeploy[client] = now + g_cvDispenserCooldown.FloatValue;
 
     PrintToChatAll("\x04[MW2]\\x03 %N\x01 deployed an Engineer DISPENSER! Nearby teammates receive health, armor and reserve-ammo supplies.", client);
@@ -4840,7 +4655,7 @@ void TickEngineerDispenser(int entity, float now)
             if (currentArmor < 100)
                 SetArmorValue(ally, MinInt(currentArmor + armor, 100));
         }
-        Market_GiveDispenserAmmo(ally);
+        GiveDispenserAmmo(ally);
     }
 }
 
@@ -5292,77 +5107,140 @@ void IgniteEnemiesInRadius(int attacker, const float point[3], float radius, flo
     }
 }
 
-void StartReconMarker(int spotter, int target, float duration)
-{
-    if (!IsValidClient(spotter) || !IsValidClient(target, true)
-        || GetClientTeam(spotter) == GetClientTeam(target) || g_iAPCTracerSprite <= 0)
-        return;
-
-    DataPack pack = new DataPack();
-    pack.WriteCell(GetClientUserId(spotter));
-    pack.WriteCell(GetClientUserId(target));
-    pack.WriteFloat(GetGameTime() + duration);
-    CreateTimer(0.55, Timer_ReconMarker, pack, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE | TIMER_DATA_HNDL_CLOSE);
-}
-
-public Action Timer_ReconMarker(Handle timer, DataPack pack)
-{
-    pack.Reset();
-    int spotter = GetClientOfUserId(pack.ReadCell());
-    int target = GetClientOfUserId(pack.ReadCell());
-    float expires = pack.ReadFloat();
-    if (!IsValidClient(spotter) || !IsValidClient(target, true)
-        || GetClientTeam(spotter) == GetClientTeam(target) || GetGameTime() >= expires)
-    {
-        return Plugin_Stop;
-    }
-
-    float center[3];
-    GetClientAbsOrigin(target, center);
-    center[2] += 8.0;
-    int color[4];
-    if (GetClientTeam(spotter) == TEAM_CT)
-    {
-        color[0] = 80; color[1] = 170; color[2] = 255; color[3] = 230;
-    }
-    else
-    {
-        color[0] = 255; color[1] = 90; color[2] = 70; color[3] = 230;
-    }
-    for (int ally = 1; ally <= MaxClients; ally++)
-    {
-        if (!IsValidClient(ally, true) || GetClientTeam(ally) != GetClientTeam(spotter))
-            continue;
-        TE_SetupBeamRingPoint(center, 42.0, 118.0, g_iAPCTracerSprite, 0, 0, 8, 0.70, 5.0, 0.0, color, 0, 0);
-        TE_SendToClient(ally, 0.0);
-    }
-    return Plugin_Continue;
-}
-
-void AnnounceNearbyEnemies(int caller, float radius)
+void ActivateTeamVSAT(int caller, float duration)
 {
     if (!IsValidClient(caller, true))
         return;
     int team = GetClientTeam(caller);
-    float origin[3];
-    GetClientAbsOrigin(caller, origin);
-    int found = 0;
-    for (int enemy = 1; enemy <= MaxClients; enemy++)
+    if (team != TEAM_T && team != TEAM_CT)
+        return;
+    float expires = GetGameTime() + duration;
+    if (expires > g_fVSATActiveUntil[team])
+        g_fVSATActiveUntil[team] = expires;
+    if (g_bRadarManagerHooked)
+        PrintToChatTeam(caller, "\x04[MW2 VSAT]\x01 Orbital VSAT active for %.0f seconds.", duration);
+    else
+        PrintToChat(caller, "\x04[MW2 VSAT]\x01 Radar manager unavailable; VSAT needs runtime validation.");
+}
+
+void MarkVSATContact(int spotter, int target, float duration)
+{
+    if (!IsValidClient(spotter) || !IsValidClient(target, true)
+        || GetClientTeam(spotter) == GetClientTeam(target))
+        return;
+    int team = GetClientTeam(spotter);
+    float expires = GetGameTime() + duration;
+    if (expires > g_fVSATSpottedUntil[team][target])
+        g_fVSATSpottedUntil[team][target] = expires;
+}
+
+public Action Timer_HookRadarManager(Handle timer)
+{
+    if (g_bRadarManagerHooked)
+        return Plugin_Stop;
+    int manager = FindEntityByClassname(-1, "cs_player_manager");
+    if (manager > MaxClients && IsValidEntity(manager))
     {
-        if (!IsValidClient(enemy, true) || GetClientTeam(enemy) == team)
+        SDKHook(manager, SDKHook_ThinkPost, OnPlayerManagerThinkPost);
+        g_bRadarManagerHooked = true;
+        LogMessage("[CSS-MW2] VSAT hooked CS:S cs_player_manager radar spot table.");
+        return Plugin_Stop;
+    }
+    return Plugin_Continue;
+}
+
+public void OnPlayerManagerThinkPost(int entity)
+{
+    if (!IsValidEntity(entity) || g_iRadarSpotOffset < 0)
+        return;
+    float now = GetGameTime();
+    for (int target = 1; target <= MaxClients; target++)
+    {
+        if (!IsValidClient(target, true))
             continue;
-        float enemyOrigin[3];
-        GetClientAbsOrigin(enemy, enemyOrigin);
-        float distance = GetVectorDistance(origin, enemyOrigin);
-        if (distance <= radius)
+        int targetTeam = GetClientTeam(target);
+        int revealingTeam = (targetTeam == TEAM_T) ? TEAM_CT : ((targetTeam == TEAM_CT) ? TEAM_T : 0);
+        if (revealingTeam == 0)
+            continue;
+        if (g_fVSATActiveUntil[revealingTeam] > now
+            || g_fVSATSpottedUntil[revealingTeam][target] > now)
+            SetEntData(entity, g_iRadarSpotOffset + target, 1, 4, true);
+    }
+}
+
+int GiveAmmoForSlots(int client, int primaryAmount, int secondaryAmount)
+{
+    if (!IsValidClient(client, true))
+        return 0;
+    int totalGiven = 0;
+    for (int slot = 0; slot <= 1; slot++)
+    {
+        int weapon = GetPlayerWeaponSlot(client, slot);
+        if (weapon <= MaxClients || !IsValidEntity(weapon)
+            || !HasEntProp(weapon, Prop_Send, "m_iPrimaryAmmoType"))
+            continue;
+        int ammoType = GetEntProp(weapon, Prop_Send, "m_iPrimaryAmmoType");
+        if (ammoType < 0)
+            continue;
+        int amount = (slot == 0) ? primaryAmount : secondaryAmount;
+        if (amount > 0)
+            totalGiven += GivePlayerAmmo(client, amount, ammoType, true);
+    }
+    return totalGiven;
+}
+
+void GiveDispenserAmmo(int client)
+{
+    GiveAmmoForSlots(client, 12, 6);
+}
+
+bool RefillEngineerTeamAmmo(int client)
+{
+    if (!IsValidClient(client, true))
+        return false;
+    if (GetClientRole(client) != Role_Engineer)
+    {
+        PrintToChat(client, "\x04[MW2]\x01 Team ammo resupply is an Engineer-only ability.");
+        return false;
+    }
+    float now = GetGameTime();
+    if (now < g_fNextEngineerTeamAmmo[client])
+    {
+        PrintToChat(client, "\x04[MW2]\x01 Team ammo resupply cooldown: %.0f seconds.",
+            g_fNextEngineerTeamAmmo[client] - now);
+        return false;
+    }
+    int team = GetClientTeam(client);
+    int recipients = 0;
+    int totalGiven = 0;
+    for (int ally = 1; ally <= MaxClients; ally++)
+    {
+        if (!IsValidClient(ally, true) || GetClientTeam(ally) != team)
+            continue;
+        int given = GiveAmmoForSlots(ally, 90, 45);
+        if (given > 0)
         {
-            PrintToChatTeam(caller, "\x04[MW2]\x01 Recon contact: %N (%.0f units) — marked for 10 seconds.", enemy, distance);
-            StartReconMarker(caller, enemy, 10.0);
-            found++;
+            totalGiven += given;
+            recipients++;
         }
     }
-    if (found == 0)
-        PrintToChat(caller, "\x04[MW2]\x01 Recon pulse found no enemies within range.");
+    if (totalGiven <= 0)
+    {
+        PrintToChat(client, "\x04[MW2]\x01 No living teammate has primary or sidearm reserve ammo to replenish.");
+        return false;
+    }
+    g_fNextEngineerTeamAmmo[client] = now + g_cvEngineerTeamAmmoCooldown.FloatValue;
+    PrintToChatTeam(client, "\x04[MW2]\x01 Engineer team ammo supplied to %d living teammate(s) (%d reserve rounds). Cooldown: %.0f seconds.",
+        recipients, totalGiven, g_cvEngineerTeamAmmoCooldown.FloatValue);
+    return true;
+}
+
+public Action CmdEngineerTeamAmmo(int client, int args)
+{
+    if (!IsValidClient(client))
+        return Plugin_Handled;
+    RefillEngineerTeamAmmo(client);
+    return Plugin_Handled;
 }
 
 void RefillTeamSupply(int source)
@@ -5899,7 +5777,7 @@ bool ActivateManagedBotSupport(int bot, int role)
         }
         case Role_Sniper:
         {
-            AnnounceNearbyEnemies(bot, 1800.0);
+            ActivateTeamVSAT(bot, 10.0);
         }
         case Role_Medic:
         {
@@ -5953,7 +5831,6 @@ public Action Timer_ApplyManagedBotLoadout(Handle timer, any userId)
         return Plugin_Stop;
 
     int role = g_iManagedBotRole[bot];
-    int kind = g_iManagedBotKind[bot];
     g_iRole[bot] = role;
     if (g_iDoctrine[bot] == Doctrine_None)
     {
@@ -5965,79 +5842,6 @@ public Action Timer_ApplyManagedBotLoadout(Handle timer, any userId)
     GetRolePlayerModel(role, roleModel, sizeof(roleModel));
     if (roleModel[0] != '\0' && FileExists(roleModel, true))
         SetEntityModel(bot, roleModel);
-
-    RemoveWeaponSlot(bot, 0);
-    RemoveWeaponSlot(bot, 1);
-    RemoveWeaponSlot(bot, 3);
-    RemoveWeaponSlot(bot, 4);
-
-    char primary[32], secondary[32];
-    GetRoleLoadout(role, g_iDoctrine[bot], primary, sizeof(primary), secondary, sizeof(secondary));
-    int health = 300;
-
-    switch (kind)
-    {
-        case Reinforce_SEALS_M4A1:
-        {
-            strcopy(primary, sizeof(primary), "weapon_m4a1");
-            strcopy(secondary, sizeof(secondary), "weapon_usp");
-            health = 300;
-        }
-        case Reinforce_GIGN_Flash:
-        {
-            strcopy(primary, sizeof(primary), "weapon_mp5navy");
-            strcopy(secondary, sizeof(secondary), "weapon_fiveseven");
-            health = 300;
-        }
-        case Reinforce_GSG9_MP5:
-        {
-            strcopy(primary, sizeof(primary), "weapon_mp5navy");
-            strcopy(secondary, sizeof(secondary), "weapon_usp");
-            health = 300;
-        }
-        case Reinforce_SAS_Shotgun:
-        {
-            strcopy(primary, sizeof(primary), "weapon_xm1014");
-            strcopy(secondary, sizeof(secondary), "weapon_usp");
-            health = 300;
-        }
-        case Reinforce_EliteCrew_M249:
-        {
-            strcopy(primary, sizeof(primary), "weapon_m249");
-            strcopy(secondary, sizeof(secondary), "weapon_glock");
-            health = 300;
-        }
-        case Reinforce_Arctic_AWP:
-        {
-            strcopy(primary, sizeof(primary), "weapon_awp");
-            strcopy(secondary, sizeof(secondary), "weapon_glock");            health = 300;
-        }
-        default:
-        {
-            strcopy(primary, sizeof(primary), "weapon_m4a1");
-            strcopy(secondary, sizeof(secondary), "weapon_usp");
-        }
-    }
-
-    Market_InitializeClient(bot);
-    bool primaryBought = false;
-    if (secondary[0] != '\0')
-        Market_BuyByClass(bot, secondary, true);
-    if (primary[0] != '\0')
-        primaryBought = Market_BuyByClass(bot, primary, true);
-    if (!primaryBought)
-        Market_BuyWeapon(bot, Market_MP5, true);
-
-    if (kind == Reinforce_SAS_Shotgun)
-    {
-        Market_BuyWeapon(bot, Market_HE, true);
-        Market_BuyWeapon(bot, Market_Flash, true);
-        Market_BuyWeapon(bot, Market_Smoke, true);
-    }
-    else if (kind == Reinforce_GIGN_Flash)
-    {
-        Market_BuyWeapon(bot, Market_Flash, true);
-    }
 
     SetManagedBotHealth(bot, 300);
     ApplySpawnPassives(bot);
@@ -6516,7 +6320,6 @@ public Action Cmd_ReinforcementDiagnostics(int client, int args)
 
 public void OnPluginEnd()
 {
-    Market_OnPluginEnd();
     for (int zone = 0; zone < MAX_ACTIVE_ZONES; zone++) g_bManagedZoneActive[zone] = false;
     if (g_hReinforcementManagerTimer != null)
     {
