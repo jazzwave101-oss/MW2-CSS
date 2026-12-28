@@ -3562,9 +3562,10 @@ void PrecacheMW2Models()
         g_iGrenadeModelIndex = PrecacheMW2ModelPath(g_sGrenadeModel, "CS:S grenade fallback for bomber payloads");
     }
 
-    LogMessage("[CSS-MW2] Models ready: APC=%d TF2 sentry=%d field turret=%d TF2Sentry=%d dispenser=%d chopper=%d gunship=%d rocket=%d grenade=%d.",
-        g_iAPCModelIndex, g_iSentryModelIndex, g_iTurretModelIndex, g_bTF2SentryModelActive,
-        g_iDispenserModelIndex, g_iChopperModelIndex, g_iRocketModelIndex, g_iGrenadeModelIndex);
+    LogMessage("[CSS-MW2] Models ready: APC=%d sentry=%d field=%d dispenser=%d chopper=%d gunship=%d dropship=%d barrel=%d CombineSMG=%d CombineShotgun=%d rocket=%d grenade=%d.",
+        g_iAPCModelIndex, g_iSentryModelIndex, g_iTurretModelIndex, g_iDispenserModelIndex,
+        g_iChopperModelIndex, g_iGunshipModelIndex, g_iDropshipModelIndex, g_iBarrelModelIndex,
+        g_iCombineSMGModelIndex, g_iCombineShotgunModelIndex, g_iRocketModelIndex, g_iGrenadeModelIndex);
 }
 
 // -----------------------------------------------------------------------------
