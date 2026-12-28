@@ -40,6 +40,14 @@
 - Role selection no longer grants the plugin's assault suit or CT defuse kit; primary weapons and grenades remain purchase-only.
 - The paid whole-team ammo service is restricted to Engineer in both doctrine menus and in its command/helper path.
 
+## v0.7.3-dev3 bot, loadout and progression fixes
+
+- Fixed a market initialization race: clients are not marked cash-initialized until CS:S has created the `m_iAccount` property. Delayed spawn loadout application can then initialize the bot's starting cash.
+- Ordinary bot roles now receive a fallback team role if their current player model cannot be mapped. Bot loadout application has a tracked direct weapon fallback, so a failed market purchase does not leave an ordinary bot with only a knife.
+- All enemy player deaths now award normal kill progression, including deaths of ordinary `bot_quota` bots. Previously, kills on fake-client victims counted only when the victim was a managed MW2 reinforcement.
+- Ordinary quota bots now earn Conventional reward stock / Support War Credits and automatically use role-aware rewards. The fourth reinforcement reward remains reserved for humans to avoid recursive bot spawning.
+- `!mw2_botdiag` now reports alive bots, missing primaries, unmapped roles and missing doctrines; detailed per-bot weapon/progression state is written to the server console/log.
+
 ## Help and scope
 
 - Replaced keybind suggestions on the first `!help` page with in-game commands and controls.
@@ -52,4 +60,4 @@ The supplied model RAR contains sentry3/dispenser model files and companions. Th
 
 ## Validation
 
-- Run #39 passed for dev1 with SourceMod 1.13.0-git7481: 0 errors, 229 warnings. Run #44 compiled the final dev2 code with 0 errors and 229 warnings. Windows x64 CS:S listen-server runtime tests are still pending.
+- Run #39 passed for dev1 with SourceMod 1.13.0-git7481: 0 errors, 229 warnings. Run #44 compiled dev2 with 0 errors and 229 warnings. Run #47 compiled dev3 with 0 errors and 231 warnings. Windows x64 CS:S listen-server runtime tests are still pending.
