@@ -743,6 +743,10 @@ void ResetClientState(int client)
     g_fSpeedBuffUntil[client] = 0.0;
     g_fNextMedicAura[client] = 0.0;
     g_fScoutRageUntil[client] = 0.0;
+    g_fInvisibilityUntil[client] = 0.0;
+    g_bScoutDoubleJumpUsed[client] = false;
+    g_bScoutJumpHeld[client] = false;
+    g_bTacticalC4Issued[client] = false;
     g_sLastWeapon[client][0] = '\0';
 
     for (int role = 0; role < ROLE_COUNT; role++)
@@ -7279,6 +7283,19 @@ void EquipManagedReinforcementLoadout(int bot)
             GiveManagedBotWeapon(bot, "weapon_m4a1");
             GiveManagedBotWeapon(bot, "weapon_usp");
         }
+    }
+
+    // Explicitly select the primary after all weapons are present. EquipPlayerWeapon
+    // can leave a bot holding its original sidearm even when its rifle was granted.
+    int primary = GetPlayerWeaponSlot(bot, 0);
+    if (primary > MaxClients && IsValidEntity(primary))
+    {
+        char primaryClass[64];
+        GetEntityClassname(primary, primaryClass, sizeof(primaryClass));
+        if (HasEntProp(bot, Prop_Send, "m_hActiveWeapon"))
+            SetEntPropEnt(bot, Prop_Send, "m_hActiveWeapon", primary);
+        FakeClientCommand(bot, "use %s", primaryClass);
+        LogMessage("[CSS-MW2] Reinforcement %N selected primary weapon %s.", bot, primaryClass);
     }
 }
 
