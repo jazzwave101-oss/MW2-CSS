@@ -150,4 +150,4 @@ The Antlion Guardian and Zombie Swarm still depend on the optional NPCs-in-CS:S 
 
 ### Validation boundary
 
-Dev7 source/config/doc updates are pushed but this section is not a claim of CI compile success or live gameplay success. APC landing/collision, VSAT marker visibility, weapon-kit AI usage, shield integration, dropship visuals, C4 distribution and multi-client effects all need a fresh compile and Windows x64 listen-server test.
+Dev7 source/config/doc updates are pushed. GitHub Actions run #80 compiled with SourceMod 1.13.0.7481 with 0 errors and 252 warnings. APC landing/collision, VSAT marker visibility, weapon-kit AI usage, shield integration, dropship visuals, C4 distribution and multi-client effects still need Windows x64 listen-server testing.
