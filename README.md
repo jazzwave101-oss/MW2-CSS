@@ -1,37 +1,49 @@
 # CS:S MW2 Killstreaks & Doctrines
 
-A Counter-Strike: Source project bringing MW2-style killstreak rewards, role doctrines, reinforcements and battlefield support into a CS:S listen or dedicated server.
+A Counter-Strike: Source (Source 1) gameplay project bringing MW2-style killstreaks, role doctrines, purchased weapons, dynamic prices, reinforcement squads and battlefield support into a CS:S listen or dedicated server.
 
-> **Current project status:** v0.6.0 is a source-only playtest refinement. Its SourcePawn source has passed static checks, but v0.6.0 has not been compiler-certified or live-tested. The native Monster extension below is a separate Windows x64 loader probe, not the NPC port.
+## Current development state
+
+The active gameplay work is on branch `feature/v0.7.0-gameplay`. It contains the imported v0.6.0 SourcePawn baseline and the first v0.7.0 gameplay pass.
+
+**Latest build:** SourcePawn compiled successfully with SourceMod **1.13.0-git7481**, matching the reported server build. The latest recorded compile has 0 errors and 216 warnings. This proves the script compiles; it does not replace live-game testing. See [GitHub Actions](https://github.com/jazzwave101-oss/MW2-CSS/actions).
+
+## v0.7.0 gameplay changes (compile-verified)
+
+- **Demand-based weapon market:** use `!buy` / `!market`; popular weapons become more expensive server-wide, then cool down over time.
+- **No free class guns:** primary weapons, pistols and grenades must be purchased. Knife, objective C4, armour and CT defuser remain free.
+- **Market pickup enforcement:** unpurchased weapon entities cannot be picked up as a workaround for the shop.
+- **Bot progression:** managed reinforcement bots earn kill progression and autonomously use Conventional killstreaks.
+- **Bot doctrines:** managed bots choose Conventional or Support doctrine and Support bots use role-specific abilities.
+- **Persistent reinforcements:** managed CS:S bots default to 180 seconds and persist across round transitions. HL2 NPC lifetime is also configured to 180 seconds.
+- **Death penalty:** dying halves accumulated kill progress rather than resetting it outright.
+
+See [v0.7.0 gameplay notes](docs/V0.7.0_GAMEPLAY.md) and [the development changelog](CHANGELOG_v0.7.0-dev.md) for exact behavior and convars.
 
 ## Project tracks
 
-- **Gameplay plugin:** SourcePawn implementation of roles, Conventional/Support doctrines, killstreaks, bots, reinforcements, scripted vehicles and air attacks.
-- **Native NPC extension:** staged Windows x64 port work based on `npcs-in-css`. The first milestone is only a safe SourceMod extension-loader probe.
-- **Future systems:** TF2 asset/entity integration, demand-based weapon economy, bot-operated killstreaks/doctrines, and longer-lived battlefield reinforcements.
+- **Gameplay plugin:** SourcePawn owns menus, role/doctrine progression, market purchases, bot decision logic, reinforcement scheduling and scripted vehicles/air attacks.
+- **Native Monster extension:** separate optional C++ workstream based on `npcs-in-css`. The current Windows x64 probe is only an extension-loader/ABI test, not a completed NPC port.
+- **TF2 assets and behavior:** planned as a separate compatibility layer. No Valve-owned TF2 assets are committed here. See [TF2 asset porting notes](docs/TF2_ASSET_PORTING.md).
 
 ## Key documentation
 
 - [Roadmap](ROADMAP.md)
 - [Architecture and boundaries](docs/ARCHITECTURE.md)
 - [Feature specifications](docs/FEATURE_SPECS.md)
-- [NPC extension build and test plan](extensions/monster-probe/README.md)
-- [Existing v0.6.0 playtest notes](docs/PLAYTEST_v0.6.0.md)
+- [v0.7.0 gameplay details](docs/V0.7.0_GAMEPLAY.md)
+- [TF2 asset and Skeleton behavior porting plan](docs/TF2_ASSET_PORTING.md)
+- [Monster extension probe](extensions/monster-probe/README.md)
 
-## Important compatibility notes
+## Compatibility and safety boundaries
 
-This is a **Counter-Strike: Source / Source 1** project. Counter-Strike 2 and Source 2 server plugins are not binary-compatible with it. TF2 assets or entity behavior must be legally sourced and technically adapted; TF2 entities cannot simply be dropped into CS:S.
+- This is a **Counter-Strike: Source / Source 1** project. CS2 / Source 2 binaries and server plugins are not directly compatible.
+- The gameplay plugin can run without the optional Monster extension.
+- A model prop is not automatically a native NPC with AI, navigation, schedules or relationships.
+- A TF2 model or asset does not import its TF2 server-side entity class into CS:S.
+- Do not commit Valve game assets or untested DLLs to this repository.
+- Mark features as planned, compile-verified, runtime-tested or live-tested accurately.
 
-No Valve-owned model, material, sound or map assets are redistributed here. Use content extracted from game installations you are licensed to use, and distribute it to players only where permitted.
+## Builds
 
-## Development principles
-
-1. Keep the SourcePawn gameplay plugin usable without the optional native NPC extension.
-2. Keep the native extension disabled until it is built for the exact server architecture and passes a controlled load test.
-3. Never ship an untested DLL as a release.
-4. Keep implementation status explicit: **planned**, **in progress**, **built**, and **live-tested** are different states.
-5. Preserve known-good snapshots and document changes in small, reviewable commits.
-
-## First validation target
-
-The initial GitHub Actions workflow builds a Windows AMD64 SourceMod extension probe and uploads the resulting `monster.ext.dll` as a workflow artifact. A successful build proves only that the extension compiles and is correctly marked AMD64; the DLL still needs a real CS:S runtime load test.
+The SourcePawn workflow downloads the compiler package for SourceMod 1.13.0-git7481, compiles `scripting/css_mw2_doctrines.sp` and uploads `css_mw2_doctrines.smx` as a workflow artifact. The separate Monster workflow builds `monster.ext.dll` for Windows AMD64. Download the appropriate artifact from the successful Actions run; workflow artifacts expire according to their configured retention.
