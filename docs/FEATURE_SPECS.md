@@ -1,6 +1,6 @@
 # Feature specifications and implementation status
 
-Status labels: **Built** means code is present; **Compile-verified** means CI accepted the SourcePawn source; **Live-tested** means exercised in the target CS:S runtime. The v0.7.3 pass, including the buildable download manifest, passed CI run #39 with 0 errors and 229 warnings; live testing is pending.
+Status labels: **Built** means code is present; **Compile-verified** means CI accepted the SourcePawn source; **Live-tested** means exercised in the target CS:S runtime. v0.7.3-dev1, including the buildable download manifest, passed CI run #39 with 0 errors and 229 warnings. The dev2 changes require a fresh compile; live testing remains pending.
 
 ## Native buy HUD and dynamic weapon economy
 
@@ -14,10 +14,11 @@ Status labels: **Built** means code is present; **Compile-verified** means CI ac
 
 ## Team ammo support
 
-- Both doctrine variants of the shared `!ks` menu include team-wide reserve-ammo resupply.
-- `!ks ammo` and the legacy `!ammo` command invoke the same action.
-- Defaults: $350 paid once by the activator; reserve ammo is supplied to every living teammate on their team who has a purchased primary/sidearm.
+- Engineer only: both doctrine variants of the `!ks` menu include team-wide reserve-ammo resupply.
+- `!ks ammo` and the legacy `!ammo` command invoke the same action, with an Engineer-only role check in the command/helper path.
+- Defaults: $350 paid once by the Engineer; reserve ammo is supplied to every living teammate on their team who has a purchased primary/sidearm.
 - The action does not charge if no reserve ammo is supplied.
+- Engineer Support tier 3 Portable Supply remains a distinct support ability.
 - The team service still needs multi-player runtime testing.
 
 ## Scout War Machine
@@ -32,9 +33,12 @@ Status labels: **Built** means code is present; **Compile-verified** means CI ac
 - `!ks` opens Conventional reward stock or Support perk tiers based on doctrine.
 - `!perks` remains a backward-compatible alias.
 - `!ks 1-4` selects a Conventional reward or Support tier.
-- Shared team-ammo resupply and Engineer dispenser deployment are additional menu actions, not numbered streak/perk tiers.
+- Engineer-only team-ammo resupply and Engineer dispenser deployment are additional menu actions, not numbered streak/perk tiers.
 - `!help` first page lists useful commands and gameplay controls, not keyboard binds. `!kshelp` remains an alias to the same guide.
-- Default primary, sidearm and grenade slots are stripped as soon as a role is detected, including while waiting for doctrine selection. Knife and objective C4 remain utility exceptions.
+- Default primary weapons and grenades are stripped as soon as a role is detected, including while waiting for doctrine selection.
+- The native CT USP / T Glock starter pistol is retained and remains usable without market ownership; buying a replacement sidearm removes it.
+- Knife and objective C4 remain utility exceptions.
+- Human role selection no longer grants an assault suit or CT defuse kit. Role selection controls abilities/doctrine, while firearms and grenades are obtained through the market. Managed reinforcement bots retain their separately market-purchased squad weapons.
 
 ## TF2 Level 3 sentry
 
@@ -74,5 +78,7 @@ Skeleton source was inspected, but playable Skeleton NPCs are deferred. Existing
 - The optional Monster extension remains independent and opt-in until its Windows x64 ABI, gamedata and detours are verified.
 
 ## Validation discipline
+
+- v0.7.3-dev2 removes the unresolved CSTRIKE translated-alias native call and replaces it with local classname/legacy-alias lookup.
 
 A successful compile is not proof of correct gameplay. Do not label v0.7.3 live-tested until the native buy menu, team resupply, M1 War Machine, sentry service/animation and Engineer dispenser have been exercised in the Windows x64 CS:S listen server.
