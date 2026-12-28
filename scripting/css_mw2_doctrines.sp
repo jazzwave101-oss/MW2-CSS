@@ -1484,6 +1484,7 @@ void ShowHelpPage(int client, int page)
         menu.AddItem("INFO", "!loadout - view role, doctrine, streak and unlock progress", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "!buy - purchase primaries, pistols and grenades from the demand-priced market", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "!ammo - purchase reserve ammunition for your primary and sidearm ($350)", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "!sentryrearm - Engineer: replenish a nearby allied Level 3 sentry's shells and rockets", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "!perks - view/activate unlocked Support perks", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Market demand is server-wide: popular weapons get more expensive and cool down over time", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Targeted streaks: choose A/B on detected de_ bombsites; hostage/other maps use your crosshair", ITEMDRAW_DISABLED);
