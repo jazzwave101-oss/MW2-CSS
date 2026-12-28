@@ -777,20 +777,6 @@ bool Market_BuyWeapon(int client, int weaponId, bool quiet = false)
     return true;
 }
 
-void Market_RecordPurchase(int client, int weaponId, int price)
-{
-    if (weaponId < 0 || weaponId >= MARKET_WEAPON_COUNT || price <= 0)
-        return;
-
-    int weightedSpend = price;
-    if (client > 0 && client <= MaxClients && IsClientInGame(client) && IsFakeClient(client))
-        weightedSpend = RoundToNearest(float(price) * g_cvMarketBotDemandWeight.FloatValue / 100.0);
-
-    g_iMarketDemand[weaponId]++;
-    if (weightedSpend > 0)
-        g_iMarketRoundSpend[weaponId] += weightedSpend;
-}
-
 bool Market_BuyByClass(int client, const char[] classname, bool quiet = true)
 {
     int weaponId = Market_FindWeaponIdByClass(classname);
