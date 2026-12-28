@@ -1169,13 +1169,13 @@ public Action Cmd_Killstreak(int client, int args)
     int doctrine = g_iDoctrine[client];
     if (role == Role_None)
     {
-        PrintToChat(client, "\\x04[MW2]\\x01 Choose a standard CS:S skin first, then use !class.");
+        PrintToChat(client, "\x04[MW2]\x01 Choose a standard CS:S skin first, then use !class.");
         ShowClassMenu(client);
         return Plugin_Handled;
     }
     if (doctrine == Doctrine_None)
     {
-        PrintToChat(client, "\\x04[MW2]\\x01 Choose Conventional or Support before opening your reward menu.");
+        PrintToChat(client, "\x04[MW2]\x01 Choose Conventional or Support before opening your reward menu.");
         ShowDoctrineMenu(client);
         return Plugin_Handled;
     }
@@ -1194,14 +1194,14 @@ public Action Cmd_Killstreak(int client, int args)
     int selection = StringToInt(arg);
     if (selection < 1 || selection > REWARD_SLOTS)
     {
-        PrintToChat(client, "\\x04[MW2]\\x01 Use !ks with a number from 1 to 4, or open the menu with !ks.");
+        PrintToChat(client, "\x04[MW2]\x01 Use !ks with a number from 1 to 4, or open the menu with !ks.");
         return Plugin_Handled;
     }
 
     if (doctrine == Doctrine_Conventional)
     {
         char targetArg[24];
-        targetArg[0] = '\\0';
+        targetArg[0] = '\0';
         if (args >= 2)
             GetCmdArg(2, targetArg, sizeof(targetArg));
         UseKillstreak(client, selection - 1, targetArg);
@@ -1431,7 +1431,7 @@ void ShowPerksMenu(int client)
 
 void UseSupportTier(int client, int tier)
 {
-    if (!IsValidClient(client) || !IsPlayerAlive(client))
+    if (!IsValidClient(client))
         return;
 
     int role = GetClientRole(client);
@@ -1444,7 +1444,7 @@ void UseSupportTier(int client, int tier)
     int unlocked = GetSupportTierForCredits(credits);
     if (tier > unlocked)
     {
-        PrintToChat(client, "\\x04[MW2]\\x01 Tier %d is locked. You have %d War Credits; this tier needs %d.",
+        PrintToChat(client, "\x04[MW2]\x01 Tier %d is locked. You have %d War Credits; this tier needs %d.",
             tier, credits, GetSupportCreditThreshold(tier));
         return;
     }
@@ -1452,13 +1452,21 @@ void UseSupportTier(int client, int tier)
     char perk[64], desc[160];
     GetSupportTierName(role, tier, perk, sizeof(perk));
     GetSupportTierDescription(role, tier, desc, sizeof(desc));
-    PrintToChat(client, "\\x04[MW2]\\x01 %s: %s", perk, desc);
-    if (tier == 4)
-        ActivateSupportUltimate(client, role);
-    else if (role == Role_Engineer && tier == 3)
-        ActivateEngineerSelfSupply(client);
+    PrintToChat(client, "\x04[MW2]\x01 %s: %s", perk, desc);
+    if (tier == 4 || (role == Role_Engineer && tier == 3))
+    {
+        if (!IsPlayerAlive(client))
+        {
+            PrintToChat(client, "\x04[MW2]\x01 You must be alive to activate this Support ability.");
+            return;
+        }
+        if (tier == 4)
+            ActivateSupportUltimate(client, role);
+        else
+            ActivateEngineerSelfSupply(client);
+    }
     else
-        PrintToChat(client, "\\x04[MW2]\\x01 This tier is passive and is applied automatically.");
+        PrintToChat(client, "\x04[MW2]\x01 This tier is passive and is applied automatically.");
 }
 
 public int MenuHandler_Perks(Menu menu, MenuAction action, int client, int item)
@@ -1489,7 +1497,7 @@ void ShowHelpPage(int client, int page)
     Menu menu = new Menu(MenuHandler_Help);
     char title[160];
     if (page == 0)
-        Format(title, sizeof(title), "CS:S MW2 DOCTRINES\nCommands | Page 1/%d", pageCount);
+        Format(title, sizeof(title), "QUICK START & BINDS\nCommands | Page 1/%d", pageCount);
     else
     {
         int role = (page - 1) / 2 + 1;
@@ -1504,13 +1512,13 @@ void ShowHelpPage(int client, int page)
     if (page == 0)
     {
         menu.AddItem("INFO", "CLIENT CONSOLE BINDS | examples - choose your own keys", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind F3 sm_ks       | killstreaks OR Support perks", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind F4 sm_loadout  | role, doctrine, progress and stock", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind F5 sm_buy      | weapon market", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind F6 sm_ammo     | $350 ammunition resupply", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind F7 sm_warfire  | Scout War Machine after activation", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind F8 sm_sentryrearm | Engineer sentry ammunition", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "bind F9 sm_kshelp   | this help guide", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind "MOUSE4" "sm_ks"       | killstreaks OR Support perks", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind "MOUSE5" "sm_loadout"  | role, doctrine, progress and stock", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind "F6" "sm_buy"          | weapon market", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind "F7" "sm_ammo"         | $350 ammunition resupply", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind "F8" "sm_warfire"      | Scout War Machine after activation", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind "F9" "sm_sentryrearm"  | Engineer sentry ammunition", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "bind "F10" "sm_kshelp"      | this help guide", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Run bind lines in your CS:S CLIENT console; the server cannot set keys for you.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "!ks opens the menu for your doctrine: Conventional rewards or Support perks.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "!ks 1-4 selects a Conventional reward or a Support tier; !perks is an alias.", ITEMDRAW_DISABLED);
