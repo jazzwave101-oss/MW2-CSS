@@ -294,6 +294,11 @@ float g_vRecentTeamSpawn[4][3];
 bool g_bRecentTeamSpawnValid[4];
 char g_sLastWeapon[MAXPLAYERS + 1][32];
 bool g_bRoundEnding;
+float g_fRoundStartTime;
+ConVar g_cvNativeBuyTime;
+bool g_bAgentHintShown[MAXPLAYERS + 1];
+bool g_bPendingAgentModel[MAXPLAYERS + 1];
+char g_sPendingAgentModel[MAXPLAYERS + 1][PLATFORM_MAX_PATH];
 
 int g_iBombSiteCount;
 float g_vBombSite[BOMBSITE_COUNT][3];
@@ -504,6 +509,7 @@ public void OnPluginStart()
     g_cvDispenserCooldown = CreateConVar("sm_cssmw2_dispenser_cooldown", "45.0", "Seconds between Engineer dispenser deployments.", FCVAR_NONE, true, 1.0, true, 300.0);
     g_cvEngineerTeamAmmoCooldown = CreateConVar("sm_cssmw2_engineer_team_ammo_cooldown", "60.0", "Cooldown between free whole-team ammo resupplies by an Engineer.", FCVAR_NONE, true, 5.0, true, 600.0);
     g_cvDisableEngineAutobalance = CreateConVar("sm_cssmw2_disable_engine_autobalance", "1", "Disable mp_autoteambalance and mp_limitteams to preserve MW2 reinforcement teams.", FCVAR_NONE, true, 0.0, true, 1.0);
+    g_cvNativeBuyTime = FindConVar("mp_buytime");
     g_cvNativeAutoBalance = FindConVar("mp_autoteambalance");
     g_cvNativeLimitTeams = FindConVar("mp_limitteams");
     g_cvBotQuotaMode = FindConVar("bot_quota_mode");
@@ -524,6 +530,9 @@ public void OnPluginStart()
     RegConsoleCmd("sm_mw2_botdiag", Cmd_ReinforcementDiagnostics, "Show CS:S native bot reinforcement status.");
     RegConsoleCmd("sm_mw2_npcdiag", Cmd_HL2NPCDiagnostics, "Show optional HL2 NPC extension and managed NPC status.");
     RegConsoleCmd("sm_mw2_assetdiag", Cmd_AssetDiagnostics, "Show local model availability and precache status.");
+    AddCommandListener(Command_JoinClass, "joinclass");
+    AddCommandListener(Command_BlockBuytimeSuicide, "kill");
+    AddCommandListener(Command_BlockBuytimeSuicide, "explode");
 
     RegConsoleCmd("say", Cmd_Say);
     RegConsoleCmd("say_team", Cmd_Say);
@@ -569,6 +578,7 @@ public void OnConfigsExecuted()
 
 public void OnMapStart()
 {
+    g_fRoundStartTime = GetGameTime();
     PrecacheSound("ambient/overhead/hel1.wav", true);
     PrecacheSound("ambient/overhead/hel2.wav", true);
     PrecacheSound("ambient/overhead/plane1.wav", true);
@@ -600,6 +610,7 @@ public void OnMapStart()
 
 public void OnMapEnd()
 {
+    g_fRoundStartTime = 0.0;
     for (int zone = 0; zone < MAX_ACTIVE_ZONES; zone++) g_bManagedZoneActive[zone] = false;
     for (int entity = MaxClients + 1; entity < MW2_MAX_ASSET_ENTS; entity++)
     {
@@ -621,6 +632,7 @@ public void OnMapEnd()
 public void OnClientPutInServer(int client)
 {
     ResetClientState(client);
+    g_bAgentHintShown[client] = false;
     ResetManagedBotState(client);
     SDKHook(client, SDKHook_OnTakeDamage, OnTakeDamage);
     CreateTimer(0.25, Timer_SetHL2PlayerTargetName, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
@@ -629,6 +641,7 @@ public void OnClientPutInServer(int client)
 public void OnClientDisconnect(int client)
 {
     ResetClientState(client);
+    g_bAgentHintShown[client] = false;
     ResetManagedBotState(client);
     for (int victim = 1; victim <= MaxClients; victim++)
     {
@@ -639,6 +652,8 @@ public void OnClientDisconnect(int client)
 
 void ResetClientState(int client)
 {
+    g_bPendingAgentModel[client] = false;
+    g_sPendingAgentModel[client][0] = '\0';
     g_iRole[client] = Role_None;
     g_iDoctrine[client] = Doctrine_None;
     g_fKillProgress[client] = 0;
@@ -2375,8 +2390,18 @@ public Action Timer_ApplyLoadout(Handle timer, any userId)
     if (!IsValidClient(client, true) || !IsDoctrineEnabled())
         return Plugin_Stop;
 
+    bool pendingAgentChanged = false;
+    if (g_bPendingAgentModel[client])
+    {
+        if (!IsModelPrecached(g_sPendingAgentModel[client]))
+            PrecacheModel(g_sPendingAgentModel[client], true);
+        SetEntityModel(client, g_sPendingAgentModel[client]);
+        g_bPendingAgentModel[client] = false;
+        g_sPendingAgentModel[client][0] = '\0';
+        pendingAgentChanged = true;
+    }
     if (g_cvSkinAutoAssign.BoolValue)
-        AssignRoleFromPlayerSkin(client, false);
+        AssignRoleFromPlayerSkin(client, pendingAgentChanged);
     if (GetClientRole(client) == Role_None)
     {
         if (IsFakeClient(client))
@@ -2419,6 +2444,77 @@ public Action Timer_ApplyLoadout(Handle timer, any userId)
     }
     ApplySpawnPassives(client);
     return Plugin_Stop;
+}
+
+bool IsPlayerWithinBuyWindow()
+{
+    if (g_fRoundStartGameTime <= 0.0)
+        return false;
+    float buyMinutes = (g_cvNativeBuyTime != null) ? g_cvNativeBuyTime.FloatValue : 1.5;
+    return buyMinutes > 0.0 && GetGameTime() <= g_fRoundStartGameTime + buyMinutes * 60.0;
+}
+
+bool GetJoinClassModel(int team, int classIndex, char[] model, int maxlen)
+{
+    // CS:S team class indices: CT Urban/GSG9/SAS/GIGN; T Phoenix/Leet/Arctic/Guerilla.
+    if (team == TEAM_CT)
+    {
+        switch (classIndex)
+        {
+            case 1: strcopy(model, maxlen, "models/player/ct_urban.mdl");
+            case 2: strcopy(model, maxlen, "models/player/ct_gsg9.mdl");
+            case 3: strcopy(model, maxlen, "models/player/ct_sas.mdl");
+            case 4: strcopy(model, maxlen, "models/player/ct_gign.mdl");
+            default: return false;
+        }
+        return true;
+    }
+    if (team == TEAM_T)
+    {
+        switch (classIndex)
+        {
+            case 1: strcopy(model, maxlen, "models/player/t_phoenix.mdl");
+            case 2: strcopy(model, maxlen, "models/player/t_leet.mdl");
+            case 3: strcopy(model, maxlen, "models/player/t_arctic.mdl");
+            case 4: strcopy(model, maxlen, "models/player/t_guerilla.mdl");
+            default: return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+public Action Command_JoinClass(int client, const char[] command, int args)
+{
+    if (!IsValidClient(client) || !IsPlayerAlive(client))
+        return Plugin_Continue;
+    if (!IsPlayerWithinBuyWindow())
+    {
+        PrintToChat(client, "\x04[MW2]\x01 Agent selection is only available during buying time. Your current agent remains active this round.");
+        return Plugin_Handled;
+    }
+    if (args < 1)
+        return Plugin_Continue;
+
+    char classArg[8], model[PLATFORM_MAX_PATH];
+    GetCmdArg(1, classArg, sizeof(classArg));
+    if (!GetJoinClassModel(GetClientTeam(client), StringToInt(classArg), model, sizeof(model)))
+        return Plugin_Continue;
+
+    strcopy(g_sPendingAgentModel[client], sizeof(g_sPendingAgentModel[]), model);
+    g_bPendingAgentModel[client] = true;
+    PrintToChat(client, "\x04[MW2]\x01 Agent change queued for next round. You do NOT need to kill yourself or respawn manually.");
+    return Plugin_Handled;
+}
+
+public Action Command_BlockBuytimeSuicide(int client, const char[] command, int args)
+{
+    if (IsValidClient(client, true) && IsPlayerWithinBuyWindow())
+    {
+        PrintToChat(client, "\x04[MW2]\x01 Suicide is disabled during buying time. Agent changes apply safely next round.");
+        return Plugin_Handled;
+    }
+    return Plugin_Continue;
 }
 
 void ApplyRoleLoadout(int client)
@@ -2560,20 +2656,19 @@ public Action Timer_ClearRoundEndingFlag(Handle timer)
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
     g_bRoundEnding = false;
-    // Reward stock, War Credits and half-kill progress carry through round transitions.
-    CreateTimer(1.0, Timer_ShowRoundDoctrineMenus, _, TIMER_FLAG_NO_MAPCHANGE);
+    g_fRoundStartGameTime = GetGameTime();
+    // Progress carries through rounds. Show a one-time agent-change tip rather than opening the doctrine menu repeatedly.
+    CreateTimer(1.0, Timer_ShowAgentChangeHint, _, TIMER_FLAG_NO_MAPCHANGE);
 }
 
-public Action Timer_ShowRoundDoctrineMenus(Handle timer)
+public Action Timer_ShowAgentChangeHint(Handle timer)
 {
     for (int client = 1; client <= MaxClients; client++)
     {
-        if (!IsValidClient(client) || IsFakeClient(client))
+        if (!IsValidClient(client) || IsFakeClient(client) || g_bAgentHintShown[client])
             continue;
-        if (g_cvSkinAutoAssign.BoolValue)
-            AssignRoleFromPlayerSkin(client, false);
-        if (GetClientRole(client) != Role_None)
-            ShowDoctrineMenu(client, true);
+        PrintToChat(client, "\x04[MW2]\x01 Want a different role? Choose another agent/skin during buying time. The change applies next round without suicide.");
+        g_bAgentHintShown[client] = true;
     }
     return Plugin_Stop;
 }
@@ -3014,7 +3109,10 @@ bool AssignRoleFromPlayerSkin(int client, bool announce)
         GetRoleName(detected, roleName, sizeof(roleName));
         PrintToChat(client, "\x04[MW2]\x01 Skin detected: %s (%s).", roleName, model);
         if (changed)
-            PrintToChat(client, "\x04[MW2]\x01 Your role changed with your skin. Choose Conventional or Support with !doctrine.");
+        {
+            g_bAgentHintShown[client] = true;
+            PrintToChat(client, "\x04[MW2]\x01 Agent changed. Your role is now %s; select a doctrine with !doctrine if prompted.", roleName);
+        }
     }
     return true;
 }
