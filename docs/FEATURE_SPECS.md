@@ -40,6 +40,7 @@
 
 - The Support Sniper damage multiplier applies to assault rifles and automatic sniper rifles: M4A1, AK-47, AUG, SG552, FAMAS, Galil, G3SG1 and SG550.
 - AWP and Scout are excluded. Existing multipliers remain 1.18x and 1.30x at the earned Support tiers.
+- Support Sniper Recon Tagging (tier 3) marks an enemy for 10 seconds after a damaging hit with any weapon.
 - Other generic temporary damage effects (for example Combat Stim) remain independent.
 
 ## Preserved features
@@ -57,6 +58,7 @@ v0.7.4-dev1 is **compile-verified** by GitHub Actions run #52324031315 using Sou
 ## v0.7.5 sentry and field turret model layout
 
 - TF2 Level 3 sentry uses `sm_cssmw2_model_sentry`, default `models/buildables/sentry3.mdl`.
+- Assets may be installed in the usual `cstrike/models/` and `cstrike/materials/` trees, or placed under `cstrike/custom/mw2_tf2_assets/` while preserving the same relative `models/` and `materials/` paths. Include all `.mdl` companions and referenced `.vmt`/`.vtf` files.
 - The basic field turret uses the separate `sm_cssmw2_model_turret`, default `models/combine_turrets/floor_turret.mdl`.
 - Run `!mw2_assetdiag` in-game to show each configured model's file presence and precache index.
 - Model files and companions must be placed beneath the CS:S mod folder, normally `cstrike/models/`; materials go beneath `cstrike/materials/`.
@@ -67,6 +69,14 @@ v0.7.4-dev1 is **compile-verified** by GitHub Actions run #52324031315 using Sou
 - Hunter-Killer now creates an orange `Asset_Rocket` managed payload, targeted at the player's crosshair enemy or ground point. Damage is applied by the shared payload impact path; the model is not supposed to apply instant damage on launch.
 - If the configured missile model is unavailable, the code draws an orange tracer and schedules a delayed impact. A stock CS:S grenade model is attempted as a visual fallback.
 - Demolition Strike ground-snaps its selected point and uses a narrower Mixed Assault payload footprint. The exact area and impact behavior require live tests.
+
+## v0.7.5-dev2 convoy and combat tuning
+
+- APC convoy defaults: 10,000 HP and 3,000-unit turret acquisition/pursuit range. Target scanning is more frequent, the initial firing delay is 0.08 seconds, and the firing cadence is 0.12 seconds.
+- Heavy Conventional Suppressive Barrage is a smoke-and-flash carpet, not an HE payload strike. It places 24 smoke temp-entity puffs and flashes opposing players in the strike area; it causes no explosive damage.
+- Heavy Armor Cache affects every connected teammate, including the caller, regardless of distance. Each recipient gets full armor, up to +20 HP while alive, and 25% less incoming damage until their next death.
+- Fat Scout Heavy Armor (Support Heavy tier 3) sets the player to 150 HP and full armor. A TraceAttack hook scales head hits before CS:S hitgroup processing, removing the headshot multiplier.
+- Fat Scout explosive rounds (Support Heavy tier 2+) proc from all firearms, not only M3/XM1014; knives, grenades and C4 are excluded.
 
 ## v0.7.5 APC movement boundaries
 
