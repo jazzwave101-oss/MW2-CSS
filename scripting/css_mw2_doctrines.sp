@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.3-dev1"
+#define PLUGIN_VERSION "0.7.3-dev2"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -1412,10 +1412,13 @@ void ShowKillstreakMenu(int client)
         IntToString(slot, info, sizeof(info));
         menu.AddItem(info, label, g_iRewardStock[client][role][slot] > 0 ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
     }
-    char ammoInfo[24], ammoLabel[96];
-    strcopy(ammoInfo, sizeof(ammoInfo), "team_ammo");
-    Format(ammoLabel, sizeof(ammoLabel), "TEAM AMMO RESUPPLY | $%d | all living teammates", Market_GetTeamAmmoCost());
-    menu.AddItem(ammoInfo, ammoLabel);
+    if (role == Role_Engineer)
+    {
+        char ammoInfo[24], ammoLabel[96];
+        strcopy(ammoInfo, sizeof(ammoInfo), "team_ammo");
+        Format(ammoLabel, sizeof(ammoLabel), "ENGINEER TEAM AMMO | $%d | all living teammates", Market_GetTeamAmmoCost());
+        menu.AddItem(ammoInfo, ammoLabel);
+    }
 
     if (role == Role_Engineer)
     {
@@ -1470,9 +1473,12 @@ void ShowPerksMenu(int client)
         IntToString(tier, info, sizeof(info));
         menu.AddItem(info, label, tier <= unlocked ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
     }
-    char ammoLabel[96];
-    Format(ammoLabel, sizeof(ammoLabel), "TEAM AMMO RESUPPLY | $%d | all living teammates", Market_GetTeamAmmoCost());
-    menu.AddItem("team_ammo", ammoLabel);
+    if (role == Role_Engineer)
+    {
+        char ammoLabel[96];
+        Format(ammoLabel, sizeof(ammoLabel), "ENGINEER TEAM AMMO | $%d | all living teammates", Market_GetTeamAmmoCost());
+        menu.AddItem("team_ammo", ammoLabel);
+    }
 
     if (role == Role_Engineer)
     {
@@ -1573,7 +1579,7 @@ void ShowHelpPage(int client, int page)
     {
         menu.AddItem("INFO", "!ks - open the shared doctrine menu: Conventional rewards or Support perks.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "!ks 1-4 - use a Conventional reward or inspect/activate a Support tier.", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "!ks ammo or !ammo - resupply all living teammates' primary/sidearm reserve ammo ($350).", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "Engineer only: !ks ammo or !ammo - resupply living teammates' primary/sidearm reserve ammo ($350).", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "!ks dispenser - Engineer: deploy your Level 3 dispenser (also listed in the !ks menu).", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "!buy - open the native CS:S buy HUD; normal buy-zone and buy-time rules still apply.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Scout War Machine: while armed, aim and hold M1. Five explosive shells, 0.65-second cooldown.", ITEMDRAW_DISABLED);
@@ -2397,38 +2403,32 @@ void StripUnpurchasedStartWeapons(int client)
         return;
 
     Market_ClearOwnedWeapons(client);
-    // Slot 0 primary, slot 1 sidearm and slot 3 grenades are never free.
-    // The standard knife and objective C4 remain available as utility.
+    // Primaries and grenades must be purchased. Keep the native team starter
+    // pistol (CT USP / T Glock), plus the normal knife and objective C4.
     RemoveWeaponSlot(client, 0);
-    RemoveWeaponSlot(client, 1);
-    RemoveWeaponSlot(client, 3);
-}
 
-void GiveAndEquip(int client, const char[] classname)
-{
-    int weapon = GivePlayerItem(client, classname);
-    if (weapon > MaxClients && IsValidEntity(weapon))
-        EquipPlayerWeapon(client, weapon);
+    int sidearm = GetPlayerWeaponSlot(client, 1);
+    if (sidearm > MaxClients && IsValidEntity(sidearm))
+    {
+        char classname[64];
+        if (!GetEntityClassname(sidearm, classname, sizeof(classname))
+            || !Market_IsDefaultStarterPistol(client, classname))
+        {
+            RemoveWeaponSlot(client, 1);
+        }
+    }
+
+    RemoveWeaponSlot(client, 3);
 }
 
 void ApplyRoleLoadout(int client)
 {
-    int role = GetClientRole(client);
-    int doctrine = g_iDoctrine[client];
-    if (role == Role_None || doctrine == Doctrine_None)
+    if (!IsValidClient(client, true))
         return;
 
-    // All firearms and grenades are bought through the demand market.
-    // The standard knife and objective C4 remain utility exceptions.
-    StripUnpurchasedStartWeapons(client);
-
-    if (GetPlayerWeaponSlot(client, 2) <= MaxClients)
-        GiveAndEquip(client, "weapon_knife");
-
-    GivePlayerItem(client, "item_assaultsuit");
-    if (GetClientTeam(client) == TEAM_CT)
-        GivePlayerItem(client, "item_defuser");
-
+    // Role selection changes gameplay abilities only. Do not grant an
+    // assault suit, defuse kit, firearm or grenade as a free class loadout.
+    // CS:S supplies the normal knife and team starter pistol itself.
     g_iHERemaining[client] = 0;
 }
 
