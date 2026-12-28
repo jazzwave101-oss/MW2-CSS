@@ -3442,7 +3442,11 @@ void UpdateBomberSkeletonPursuit(int entity, const float origin[3], float now)
         current[axis] = g_vManagedAssetVelocity[entity][axis];
     current[2] = 0.0;
     if (GetVectorLength(current) < 0.01)
-        CopyVector(desired, current);
+    {
+        current[0] = desired[0];
+        current[1] = desired[1];
+        current[2] = desired[2];
+    }
     else
         NormalizeVector(current, current);
 
@@ -3700,7 +3704,6 @@ void StartAirAttack(int client, const float target[3], int mode, bool useChopper
             g_vManagedAssetVelocity[aircraft][axis] = direction[axis] * 700.0;
         }
         g_fManagedAssetNextTargetScan[aircraft] = GetGameTime() + 0.35;
-        }
     }
 
     // Store a script-only pass when model files are not installed, so the gameplay
