@@ -133,6 +133,7 @@ ConVar g_cvMarketMinPriceRatio;
 ConVar g_cvMarketMaxPriceRatio;
 ConVar g_cvMarketUpdateInterval;
 ConVar g_cvMarketBotDemandWeight;
+ConVar g_cvMarketTeamAmmoCost;
 
 int g_iMarketCurrentPrice[MARKET_WEAPON_COUNT];
 int g_iMarketDemand[MARKET_WEAPON_COUNT];
@@ -178,10 +179,12 @@ void Market_OnPluginStart()
         "Fallback price update interval for servers/maps without round events.", FCVAR_NONE, true, 30.0, true, 1800.0);
     g_cvMarketBotDemandWeight = CreateConVar("sm_cssmw2_market_bot_demand_weight", "50.0",
         "Percentage weight assigned to managed bot purchases in market demand.", FCVAR_NONE, true, 0.0, true, 100.0);
+    g_cvMarketTeamAmmoCost = CreateConVar("sm_cssmw2_market_team_ammo_cost", "350",
+        "Flat cash cost paid by the activator for one whole-team ammo resupply.", FCVAR_NONE, true, 0.0, true, 5000.0);
 
-    RegConsoleCmd("sm_buy", Market_CmdBuy, "Open the MW2 market overview.");
-    RegConsoleCmd("sm_market", Market_CmdBuy, "Alias for !buy.");
-    RegConsoleCmd("sm_ammo", Market_CmdAmmo, "Purchase ammunition for your current primary and sidearm.");
+    RegConsoleCmd("sm_buy", Market_CmdBuy, "Open the native Counter-Strike: Source buy HUD.");
+    RegConsoleCmd("sm_market", Market_CmdBuy, "Alias for the native CS:S buy HUD.");
+    RegConsoleCmd("sm_ammo", Market_CmdAmmo, "Resupply reserve ammunition for living teammates.");
 
     BuildPath(Path_SM, g_sMarketDataPath, sizeof(g_sMarketDataPath), "data/cssmw2_market.kv");
     for (int weaponId = 0; weaponId < MARKET_WEAPON_COUNT; weaponId++)
@@ -808,19 +811,15 @@ void Market_EquipBotRole(int client, int role)
     Market_BuyWeapon(client, primary, true);
 }
 
-bool Market_RefillAmmo(int client)
+int Market_GetTeamAmmoCost()
+{
+    return (g_cvMarketTeamAmmoCost != null) ? g_cvMarketTeamAmmoCost.IntValue : 350;
+}
+
+int Market_GiveAmmoForSlots(int client, int primaryAmount, int secondaryAmount)
 {
     if (!IsValidClient(client, true))
-        return false;
-
-    const int price = 350;
-    Market_InitializeClient(client);
-    int cash = Market_GetCash(client);
-    if (cash < price)
-    {
-        PrintToChat(client, "\x04[MW2 Market]\x01 Ammo resupply costs $%d; your balance is $%d.", price, cash);
-        return false;
-    }
+        return 0;
 
     int totalGiven = 0;
     for (int slot = 0; slot <= 1; slot++)
@@ -834,48 +833,83 @@ bool Market_RefillAmmo(int client)
         if (ammoType < 0)
             continue;
 
-        int amount = (slot == 0) ? 90 : 45;
-        totalGiven += GivePlayerAmmo(client, amount, ammoType, true);
+        int amount = (slot == 0) ? primaryAmount : secondaryAmount;
+        if (amount > 0)
+            totalGiven += GivePlayerAmmo(client, amount, ammoType, true);
+    }
+    return totalGiven;
+}
+
+int Market_GiveDispenserAmmo(int client)
+{
+    // The dispenser supplies small reserve top-ups on each one-second service tick.
+    return Market_GiveAmmoForSlots(client, 12, 6);
+}
+
+bool Market_RefillTeamAmmo(int client)
+{
+    if (!IsValidClient(client, true))
+        return false;
+
+    int team = GetClientTeam(client);
+    if (team != CS_TEAM_T && team != CS_TEAM_CT)
+        return false;
+
+    int price = Market_GetTeamAmmoCost();
+    Market_InitializeClient(client);
+    int cash = Market_GetCash(client);
+    if (cash < price)
+    {
+        PrintToChat(client, "\\x04[MW2 Market]\\x01 Whole-team ammo resupply costs $%d; your balance is $%d.",
+            price, cash);
+        return false;
+    }
+
+    int totalGiven = 0;
+    int recipients = 0;
+    for (int ally = 1; ally <= MaxClients; ally++)
+    {
+        if (!IsValidClient(ally, true) || GetClientTeam(ally) != team)
+            continue;
+
+        int given = Market_GiveAmmoForSlots(ally, 90, 45);
+        if (given > 0)
+        {
+            totalGiven += given;
+            recipients++;
+        }
     }
 
     if (totalGiven <= 0)
     {
-        PrintToChat(client, "\x04[MW2 Market]\x01 Your primary and sidearm reserve ammo are already full, or you have no purchased guns.");
+        PrintToChat(client, "\\x04[MW2 Market]\\x01 Your living teammates have no purchased primary/sidearm reserve ammo to replenish.");
         return false;
     }
 
+    // One flat charge to the activator supplies every living teammate who has a weapon to refill.
     Market_SetCash(client, cash - price);
-    PrintToChat(client, "\x04[MW2 Market]\x01 Ammo resupplied for $%d (%d rounds added). Balance: $%d.",
-        price, totalGiven, Market_GetCash(client));
+    for (int ally = 1; ally <= MaxClients; ally++)
+    {
+        if (!IsValidClient(ally, true) || GetClientTeam(ally) != team)
+            continue;
+        PrintToChat(ally, "\\x04[MW2 Market]\\x01 Team ammo resupply activated by %N: %d teammate(s), %d reserve rounds supplied. %N paid $%d.",
+            client, recipients, totalGiven, client, price);
+    }
     return true;
+}
+
+bool Market_RefillAmmo(int client)
+{
+    // Backward-compatible helper: !ammo now supplies the whole living team.
+    return Market_RefillTeamAmmo(client);
 }
 
 public Action Market_CmdAmmo(int client, int args)
 {
     if (!IsValidClient(client))
         return Plugin_Handled;
-    Market_RefillAmmo(client);
+    Market_RefillTeamAmmo(client);
     return Plugin_Handled;
-}
-
-void Market_ShowMenu(int client)
-{
-    if (!IsValidClient(client, true))
-        return;
-
-    Menu menu = new Menu(Market_MenuHandler);
-    menu.SetTitle("MW2 Weapon Market | Cash: $%d", Market_GetCash(client));
-    for (int i = 0; i < MARKET_WEAPON_COUNT; i++)
-    {
-        char info[12], label[96];
-        IntToString(i, info, sizeof(info));
-        Format(label, sizeof(label), "%s  |  $%d  |  demand %d",
-            g_sMarketWeaponLabel[i], Market_GetPrice(i), g_iMarketDemand[i]);
-        menu.AddItem(info, label);
-    }
-    menu.AddItem("ammo", "Ammo resupply  |  $350");
-    menu.ExitButton = true;
-    menu.Display(client, MENU_TIME_FOREVER);
 }
 
 public Action Market_CmdBuy(int client, int args)
@@ -883,29 +917,9 @@ public Action Market_CmdBuy(int client, int args)
     if (!IsValidClient(client))
         return Plugin_Handled;
     Market_InitializeClient(client);
-    Market_ShowMenu(client);
-    return Plugin_Handled;
-}
 
-public int Market_MenuHandler(Menu menu, MenuAction action, int client, int item)
-{
-    if (action == MenuAction_End)
-    {
-        delete menu;
-    }
-    else if (action == MenuAction_Select)
-    {
-        char info[12];
-        menu.GetItem(item, info, sizeof(info));
-        if (StrEqual(info, "ammo", false))
-            Market_RefillAmmo(client);
-        else
-        {
-            int weaponId = StringToInt(info);
-            Market_BuyWeapon(client, weaponId, false);
-        }
-        if (IsValidClient(client, true))
-            Market_ShowMenu(client);
-    }
-    return 0;
+    // Delegate to the game's own VGUI buy menu. Dynamic prices are supplied by
+    // CS_OnGetWeaponPrice; this plugin does not draw a substitute shopping UI.
+    FakeClientCommand(client, "buymenu");
+    return Plugin_Handled;
 }
