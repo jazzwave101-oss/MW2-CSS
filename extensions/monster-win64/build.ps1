@@ -304,8 +304,17 @@ if (-not $extension.Contains($oldSymbolResolver)) {
 $extension = $extension.Replace($oldSymbolResolver, $newSymbolResolver)
 # The upstream TEST_SIGNATURE pass scans all Windows gamedata byte patterns.
 # Those patterns target IA-32 and must never be treated as valid on Win64.
-$testSignaturePattern = '(?m)^#define[ 	]+TEST_SIGNATURE[ 	]+1[ 	]*
-
+$testSignaturePattern = '(?m)^#define[ \t]+TEST_SIGNATURE[ \t]+1'
+$testSignatureMatches = [regex]::Matches($extension, $testSignaturePattern)
+if ($testSignatureMatches.Count -ne 1) {
+    throw "Expected one upstream TEST_SIGNATURE define; found $($testSignatureMatches.Count)."
+}
+$testSignatureReplacement = '#if defined(_WIN64)' + [Environment]::NewLine +
+    '#define TEST_SIGNATURE 0' + [Environment]::NewLine +
+    '#else' + [Environment]::NewLine +
+    '#define TEST_SIGNATURE 1' + [Environment]::NewLine +
+    '#endif'
+$extension = [regex]::Replace($extension, $testSignaturePattern, $testSignatureReplacement)
 # Never run legacy 32-bit gamedata or engine hooks on a 64-bit server.
 # This artifact is a compile milestone only, not a live-use extension.
 $loadMarker = "bool Monster::SDK_OnLoad(char *error, size_t maxlength, bool late)"
