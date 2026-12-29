@@ -26,7 +26,7 @@ The current development branch is `feature/cssdm-mw2-objective-respawn`; the Doc
 - **Team balance:** `sm_cssmw2_disable_engine_autobalance 1` disables `mp_autoteambalance` and `mp_limitteams` while the plugin is active, then restores their previous values when it unloads.
 - **Agent selection:** living players can choose a different CS:S agent during buy time; the skin is queued for their next spawn/round. `kill` and `explode` are blocked during buy time, and the recurring doctrine popup is replaced by an agent-change hint.
 - **Strike ambience:** helicopter call-ins use CS:S `ambient/overhead/hel1.wav` / `hel2.wav`; Gunship/plane call-ins use `plane1.wav`, `plane2.wav` or `plane3.wav`.
-- **HL2 NPCs:** the real HL2 NPC reinforcement cvar remains disabled (`sm_cssmw2_hl2npc_enabled 0`). The NPCs-in-CS:S extension maintainer's latest posted update (September 25, 2024) says the extension supports Linux only; the current Windows x64 listen server cannot enable it by changing the cvar. A Windows native-extension/gamedata port is required. On a compatible Linux server, install the extension, gamedata and `monster_core.smx`, verify they load, then set `sm_cssmw2_hl2npc_enabled 1`.
+- **HL2 NPCs:** the real HL2 NPC reinforcement cvar remains disabled (`sm_cssmw2_hl2npc_enabled 0`). The upstream `mipek/npcs-in-css` project is not a drop-in for this 64-bit Windows server: its Visual Studio project lists Win32-only configurations and its CMake/assembly code is explicitly 32-bit. The separate `feature/monster-win64-native-port` workstream now compiles an AMD64 extension, but it is intentionally compile-only until signatures, globals, and x64 gamedata are validated against the supplied CS:S `server.dll`. Keep the cvar at 0; do not try to load the experimental DLL yet. See [Monster Windows x64 port status](docs/MONSTER_WIN64_PORT_STATUS.md) and [server.dll analysis](docs/MONSTER_WIN64_SERVER_DLL_ANALYSIS.md).
 
 ## Preserved gameplay systems
 
@@ -47,7 +47,7 @@ No Valve-owned model, material, sound, particle or map binaries are committed he
 ## Project tracks
 
 - **Gameplay plugin:** SourcePawn owns roles/doctrines, reward progression, first-person team-only VSAT contact markers, bot intelligence, reinforcements, scripted vehicles, the Level 3 sentry and Engineer dispenser.
-- **Native Monster extension:** separate optional C++ workstream. The Windows x64 probe is only a loader/ABI test, not a completed NPC port.
+- **Native Monster extension:** separate optional C++ workstream on `feature/monster-win64-native-port`. The first Windows x64 native build compiles and passes AMD64 PE verification, but startup remains deliberately blocked pending exact-binary gamedata validation.
 - **Skeleton NPCs:** deferred; the current vehicle-support design does not need a separate Skeleton bot system.
 
 ## Key documentation
