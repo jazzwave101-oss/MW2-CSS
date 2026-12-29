@@ -21,6 +21,8 @@ Port the upstream NPCs-in-CS:S native extension to the user's Windows x64 Counte
 - Converts two 32-bit relative-call calculations to pointer-width-safe arithmetic.
 - Fixes SourcePawn runtime pointer-key truncation in the custom NPC manager.
 - Adds an MSVC x64 RTTI reader using image-relative RVAs and bounds-checked traversal of the Complete Object Locator and class hierarchy.
+- Adds a local PE/RTTI reconnaissance script and class reports for the supplied `server.dll`; these are investigative outputs, not yet x64 gamedata or a symbol/signature database.
+- Aligns the native target's MSVC Release runtime with the pinned x64 SDK static libraries (`/MT`). The remaining vehicle-only parser/data-map link references are stubbed inside the existing `CEntity/physics.cpp` translation unit, which already has the compatible `vehicle_sounds.h` include context. The stubs are inert; vehicle entities remain excluded.
 - Removes the upstream 32-bit `AI_TaskFailureCode_t` alias during the build so the SDK's pointer-sized `intp` definition is used on x64. This also avoids truncating string-backed task-failure values.
 - Narrows the experimental build to the NPC reinforcement core by excluding legacy `CPropVehicle` / four-wheel vehicle physics sources and removing only the zombie/antlion vehicle-driver interaction branches. Vehicle entities and their special collision behavior are not part of this build yet.
 - **Safety guard:** the experimental Windows x64 DLL intentionally refuses runtime startup until x64 gamedata is generated and validated. The old Windows gamedata patterns are x86 and must not be used on x64.
@@ -33,14 +35,18 @@ SourceMod's x64-safe detour backend solves the hook/trampoline architecture prob
 
 ## Gamedata audit of the pinned upstream file
 
-The pinned upstream CS:S gamedata contains 56 signature records and 571 offset records:
+The pinned upstream CS:S gamedata contains **174 signature records and 597 offset records** (parsed as nested KeyValues records, including entries whose names have trailing comments):
 
-- All 56 signature records declare `library "server"`; the current signature pass therefore targets the matching CS:S `server.dll`.
-- 53 signatures have legacy Windows byte patterns and 55 have Linux symbol names.
-- 568 offsets have legacy Windows values and 533 have Linux values.
+- 164 signatures have legacy Windows byte patterns; 173 have Linux symbol names.
+- 172 signatures explicitly declare `library "server"`; two `CUtlMemoryPool` signature records omit the library field.
+- 590 offsets have Windows values; 559 have Linux values.
+- Ten signature records have no Windows value: `g_pGameRules`, `GetModelPtr`, `PhysicsRunThink`, `m_iNumEvents`, `g_pNotify`, `s_nCurrIterVal`, `s_bIsIterating`, `CTriggerHurt_HurtAllTouchers`, `CUtlMemoryPool::Alloc_uint`, and `CUtlMemoryPool::Free`.
+- Seven offset records have no Windows value: `m_Activity`, `GetDriver`, `SetupMove`, `m_ragdoll`, `m_bInChoreo`, `m_iVehicleAnalogBias`, and `m_nIterVal`.
+- `CreateGameRulesObject` is the only signature record without a Linux value.
 - The existing Windows byte-pattern signatures are IA-32 patterns and are not usable as x64 signatures.
 - The numeric offset table is mixed: most entries are virtual-function slot indices, while a smaller subset are object-member displacements or instruction-relative offsets. Virtual slot indices are not pointer-sized byte offsets; they can remain the same across x86/x64 when the class declaration order is unchanged. Each class still needs to be checked against this exact binary. Object-member and instruction-relative offsets must be recalculated for x64.
-- The pinned file has three signature records and three offset records with no Windows value even in the old file; resolve them or deliberately remove dependent code paths.
+
+The counts above supersede the earlier rough inventory. Keep every game binary local; do not commit or package the user's `server.dll` or any matching PDB.
 
 The user's supplied x64 `server.dll` is now available for rebuilding this table. Its CodeView record identifies the matching `server.pdb`, but the PDB itself was not available. The DLL can still be disassembled and inspected for RTTI/vtables; symbol names and source-line mappings will be less accessible. Keep the game DLL local and out of the repository and distributable artifact.
 
@@ -100,4 +106,4 @@ Once x64 gamedata and layout checks are validated, remove the intentional `SDK_O
 
 ## Current status
 
-This branch remains an experimental port/build track, not a working replacement for the Linux extension yet. Run #32 reached native C++ compilation and exposed three remaining source-rewrite issues. Commit `f3d9c6914649f6a87aafbfba49587d2281807e5e` fixes them: it includes the actual `tier1/stringpool.h` declaration for `CStringPool`, applies the multiline zombie vehicle-pruning replacement with the correct regex option, and calls the global MSVC math function `::atanf`. Windows x64 CI run #33 is testing those fixes. No successful AMD64 DLL artifact has been verified yet. The supplied server binary has been fingerprinted and its RTTI/vftables inspected; the next runtime milestone is rebuilding x64 signatures and data-member offsets while retaining only individually validated virtual-slot indices. The matching PDB was not supplied.
+This branch remains an experimental port/build track, not a working replacement for the Linux extension yet. The C++ compile now passes the earlier response-system, zombie vehicle-branch, and `atanf` issues. A later CI pass reached link and exposed a mismatch between the SDK's `/MT` libraries and the extension's `/MD` objects, plus four optional vehicle sound/data-map references pulled in by the SDK physics library. The branch now selects the matching static Release CRT and injects inert link-only definitions into the already-compatible `CEntity/physics.cpp` translation unit; it no longer compiles a standalone SDK-header stub file. Runs #36–#38 are testing successive steps in that fix chain; none has yet produced a verified AMD64 DLL artifact. The x64 `server.dll` has been fingerprinted and RTTI/vftables inspected. Next milestones are a clean AMD64 build, then x64 signature and data-member-offset recovery. The matching PDB was not supplied.
