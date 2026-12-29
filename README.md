@@ -31,7 +31,7 @@ The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`; 
 ## Preserved gameplay systems
 
 - `!ks` opens Conventional killstreaks or Support perks; `!perks` remains an alias.
-- Conventional kill progress, earned reward stock and unused War Machine shells now persist across deaths; Support War Credits also remain. Phoenix Tactical C4 Distribution gives connected living Terrorists a bomb immediately and connected dead Terrorists one on their next spawn in the same round. Team role mapping and doctrine abilities remain.
+- Conventional kill progress is halved on each death; already-earned reward stock and unused War Machine shells persist, as do Support War Credits. Phoenix Tactical C4 Distribution gives connected living Terrorists a bomb immediately and connected dead Terrorists one on their next spawn in the same round. Team role mapping and doctrine abilities remain.
 - Scout War Machine uses M1 to fire five explosive shells on a 0.65-second cooldown.
 - The TF2-inspired Level 3 sentry controller, hit-based servicing, Engineer dispenser, APC, Helicopter and Gunship systems remain.
 - Managed reinforcements keep their role visuals, 300 HP, doctrine selection and expiry behavior, with explicit loadouts. Alien Invasion creates four T-aligned CS:S bots (two SMG, two shotgun) dropped over the chosen area; they are not native HL2 Combine NPCs.
