@@ -4121,7 +4121,7 @@ bool StartAPCConvoy(int owner, const float target[3], bool supportCall)
         return false;
     if (g_iAPCModelIndex <= 0)
     {
-        PrintToChat(owner, "\x04[MW2]\x01 APC model is missing. Install models/props_vehicles/apc001.mdl on the server and clients first.");
+        PrintToChat(owner, "\x04[MW2]\x01 APC model is missing. Check the configured CS:S Militia van model path on the server and clients.");
         return false;
     }
 
