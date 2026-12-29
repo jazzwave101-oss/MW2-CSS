@@ -4527,7 +4527,7 @@ bool IsManagedCombatTarget(int entity)
 {
     if (entity <= MaxClients || entity >= MW2_MAX_ASSET_ENTS || !g_bManagedAsset[entity])
         return false;
-    int type = g_iManagedAssetType[entity];
+    ManagedAssetType type = view_as<ManagedAssetType>(g_iManagedAssetType[entity]);
     return type == Asset_APC || type == Asset_Sentry || type == Asset_Dispenser
         || type == Asset_Chopper || type == Asset_Gunship
         || type == Asset_Rocket || type == Asset_Grenade;
@@ -5635,7 +5635,7 @@ void FireAerialStrafe(int entity, float now)
     g_fManagedAssetNextAttack[entity] = now + 0.34;
 }
 
-bool DropSupportHelicopterGrenade(int entity, float now)
+bool DropSupportHelicopterGrenade(int entity)
 {
     if (entity <= MaxClients || entity >= MW2_MAX_ASSET_ENTS
         || !g_bManagedAsset[entity] || g_iManagedAssetAttackMode[entity] != AirAttack_Loitering)
@@ -5886,7 +5886,7 @@ void TickAircraft(int entity, float now)
         }
         if (now >= g_fManagedAssetNextGrenade[entity])
         {
-            if (DropSupportHelicopterGrenade(entity, now))
+            if (DropSupportHelicopterGrenade(entity))
                 g_fManagedAssetNextGrenade[entity] = now + GetRandomFloat(5.0, 7.0);
             else
                 g_fManagedAssetNextGrenade[entity] = now + 2.0;
