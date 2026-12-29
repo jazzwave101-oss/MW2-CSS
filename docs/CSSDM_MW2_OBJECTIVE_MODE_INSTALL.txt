@@ -1,0 +1,92 @@
+CSSDM-MW2 OBJECTIVE RESPAWN
+Version 1.0.0
+Target: Counter-Strike: Source + SourceMod 1.13.x
+
+PURPOSE
+This is a lightweight replacement for the CSSDM respawn/equipment stack
+for use with the CS:S MW2 Doctrines plugin.
+
+ROUND FLOW
+1. CT and T spawn at the map's native team spawn points.
+2. A new round starts with mp_startmoney set to $800.
+3. Both teams respawn after death while the bomb is not planted.
+4. The native CS:S buy menu and map buy zones remain in use. Buy time is
+   extended so players can return to their normal spawn buy zone and buy
+   at any point before the round's bomb phase is resolved.
+5. When T plants C4, all queued respawns are cancelled and further respawns
+   stop.
+6. Native CS:S bomb play continues: Ts defend the planted bomb; CTs can
+   defuse it. Bomb explosion/defuse and native post-plant outcomes end the
+   round normally.
+
+IMPORTANT BEHAVIOUR
+- Planting does NOT end the round immediately. It ends the respawn phase.
+  The planted bomb must still be defended or defused, as requested.
+- $800 is starting money for a new round, not a per-death money reset.
+- The plugin does not grant, remove, randomize, choose, or menu-select weapons.
+- The plugin does not change health, armor, grenades, player models, or bot kits.
+- Respawns use native CS:S team spawn selection.
+- The plugin only activates objective gating on maps containing
+  func_bomb_target or info_bomb_target (normally de_ maps).
+- A map without a bombsite logs a warning and the bomb-gated mode stays inactive.
+
+INSTALL
+1. Stop CS:S.
+2. Back up the current CSSDM plugin folder and cssdm.ext.2.css.dll.
+3. Disable/remove the old AlliedModders CSSDM modules:
+   addons/sourcemod/plugins/cssdm/dm_basics.smx
+   addons/sourcemod/plugins/cssdm/dm_bot_quotas.smx
+   addons/sourcemod/plugins/cssdm/dm_equipment.smx
+   addons/sourcemod/plugins/cssdm/dm_preset_spawns.smx
+   addons/sourcemod/plugins/cssdm/dm_spawn_protection.smx
+4. Remove/disable the old native extension:
+   addons/sourcemod/extensions/x64/cssdm.ext.2.css.dll
+   (This replacement does not use cssdm.ext or cssdm.inc.)
+5. Copy the package's addons/ and cfg/ folders into your CS:S game folder.
+6. Keep css_mw2_doctrines.smx installed. Do not change its files for this mode.
+7. Start CS:S and run:
+   sm plugins list
+   sm plugins info cssdm_mw2_roundmode
+   sm_cssdm_mw2_debug 1
+
+EXPECTED PLUGIN STATE
+- CSSDM-MW2 Objective Respawn should be Running.
+- The old "CS:S DM Basics/Equipment/Preset Spawns/Bot Quotas/Spawn Protection"
+  modules should no longer be loaded.
+- No CSSDM extension is required.
+- NativeVotes is unrelated to this plugin and can remain separately disabled
+  if its existing build reports "Unsupported game".
+
+TEST CHECKLIST
+A. Native team spawns:
+   - Start a de_ map.
+   - Join CT and T.
+   - Confirm each side appears at its normal CS:S spawn locations.
+B. Money and buying:
+   - Confirm new-round starting money is $800.
+   - Stay in the normal spawn buy zone and buy after the opening minute.
+   - Confirm buying is still denied outside the native buy-zone volumes.
+C. Respawn:
+   - Kill a CT before the bomb is planted; confirm respawn after about 0.75 sec.
+   - Kill a T before the bomb is planted; confirm the same.
+   - Wipe one team; the round should not end because pre-plant elimination
+     termination is suppressed.
+D. Bomb:
+   - Drop the C4 by killing its carrier; confirm the bomb remains available.
+   - Pick it up, plant it, and confirm respawns stop for both teams.
+   - Confirm Ts can defend and CTs can defuse.
+   - Confirm defuse or explosion ends the round using native CS:S rules.
+E. MW2 compatibility:
+   - Confirm doctrines, killstreak progress, team effects, sentries, APCs,
+     and reinforcement bots still run.
+   - Confirm the plugin does not give or overwrite player weapons.
+
+ROLLBACK
+Stop CS:S, remove cssdm_mw2_roundmode.smx and restore your backed-up CSSDM
+plugins and extension. Restore your prior mp_startmoney/mp_buytime/mp_roundtime/
+mp_freezetime settings if you want the server's old economy/timing back.
+
+SOURCE
+scripting/cssdm_mw2_roundmode.sp
+This plugin uses SourceMod's native CS_RespawnPlayer and CS_OnTerminateRound
+APIs. It does not include or embed the CSSDM extension binary.
