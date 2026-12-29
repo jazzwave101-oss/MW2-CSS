@@ -652,12 +652,12 @@ Set-Content -LiteralPath $SensesHeader -Value $sensesText -Encoding utf8NoBOM
 # CAI_ResponseSystem uses CStringPool from the engine game-string pool header.
 $ResponseSource = Join-Path $NpcRoot "CEntity\AI\CAI_ResponseSystem.cpp"
 $responseText = Get-Content -LiteralPath $ResponseSource -Raw
-if (-not $responseText.Contains('#include "gamestringpool.h"')) {
+if (-not $responseText.Contains('#include "tier1/stringpool.h"')) {
     $criteriaInclude = '#include "CAI_Criteria.h"'
     if (-not $responseText.Contains($criteriaInclude)) {
         throw "Could not find the CAI_Criteria include in CAI_ResponseSystem.cpp."
     }
-    $responseText = $responseText.Replace($criteriaInclude, $criteriaInclude + [Environment]::NewLine + '#include "gamestringpool.h"')
+    $responseText = $responseText.Replace($criteriaInclude, $criteriaInclude + [Environment]::NewLine + '#include "tier1/stringpool.h"')
 }
 Set-Content -LiteralPath $ResponseSource -Value $responseText -Encoding utf8NoBOM
 
@@ -699,13 +699,17 @@ foreach ($method in @("GetScannerSoundPrefix", "GetEngineSound")) {
 }
 Set-Content -LiteralPath $ScannerSource -Value $scannerSourceText -Encoding utf8NoBOM
 
-# std::atanf is not provided in MSVC's std namespace; std::atan is overloaded.
+# Use the global C math declaration explicitly; MSVC does not expose
+# std::atanf in this legacy source's include configuration.
 $StalkerSource = Join-Path $NpcRoot "Monster\npc_stalker.cpp"
 $stalkerText = Get-Content -LiteralPath $StalkerSource -Raw
 if (-not $stalkerText.Contains("std::atanf(")) {
     throw "Could not find the legacy std::atanf call in npc_stalker.cpp."
 }
-$stalkerText = $stalkerText.Replace("std::atanf(", "std::atan(")
+$stalkerText = $stalkerText.Replace("std::atanf(", "::atanf(")
+if (-not $stalkerText.Contains("#include <math.h>")) {
+    $stalkerText = "#include <math.h>" + [Environment]::NewLine + $stalkerText
+}
 Set-Content -LiteralPath $StalkerSource -Value $stalkerText -Encoding utf8NoBOM
 
 # The NPC-only build does not include CPropVehicle. Remove its optional
@@ -719,7 +723,27 @@ $zombieMatches = [regex]::Matches($zombieText, $zombiePattern, [System.Text.Regu
 if ($zombieMatches.Count -ne 1) {
     throw "Expected exactly one zombie vehicle-driver branch; found $($zombieMatches.Count)."
 }
-$zombieText = [regex]::Replace($zombieText, $zombiePattern, "// Vehicle-driver damage forwarding is omitted from this NPC-only build.")
+$zombieText = [regex]::Replace(
+    $zombieText,
+    $zombiePattern,
+    "// Vehicle-driver damage forwarding is omitted from this NPC-only build.",
+    [System.Text.RegularExpressions.RegexOptions]::Singleline
+)
+if ($zombieText.Contains("CE_CPropVehicleDriveable")) {
+    throw "A CE_CPropVehicleDriveable reference remains in npc_basezombie.cpp after pruning."
+}
+
+# Remove the now-unused driver bookkeeping and the post-hit driver damage check.
+$driverDeclarations = '(?m)^[ \t]*int iDriverInitialHealth = -1;\r?\n[ \t]*CEntity \*pDriver = NULL;\r?\n'
+if (([regex]::Matches($zombieText, $driverDeclarations)).Count -ne 1) {
+    throw "Could not isolate the optional zombie vehicle-driver local variables."
+}
+$zombieText = [regex]::Replace($zombieText, $driverDeclarations, '')
+$driverDamageCheck = '(?s)\tif \( pDriver && iDriverInitialHealth != pDriver->GetHealth\(\) \)\s*\{\s*pHurt = pDriver;\s*\}'
+if (([regex]::Matches($zombieText, $driverDamageCheck)).Count -ne 1) {
+    throw "Could not isolate the optional zombie vehicle-driver damage check."
+}
+$zombieText = [regex]::Replace($zombieText, $driverDamageCheck, "// Vehicle-driver damage forwarding is omitted from this NPC-only build.")
 Set-Content -LiteralPath $ZombieSource -Value $zombieText -Encoding utf8NoBOM
 
 $AntlionSource = Join-Path $NpcRoot "Monster\npc_antlion.cpp"
