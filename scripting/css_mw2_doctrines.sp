@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.6-dev13"
+#define PLUGIN_VERSION "0.7.6-dev14"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -384,6 +384,7 @@ float g_fManagedAssetAttackInterval[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAssetAttackStarted[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAssetIncendiary[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAPCDropping[MW2_MAX_ASSET_ENTS];
+bool g_bManagedAPCGuarding[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAPCJumping[MW2_MAX_ASSET_ENTS];
 float g_fManagedAPCJumpStartTime[MW2_MAX_ASSET_ENTS];
 float g_fManagedAPCJumpHeight[MW2_MAX_ASSET_ENTS];
@@ -3801,6 +3802,7 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
         g_fManagedAssetHuntUntil[entity] = 0.0;
         g_fManagedAssetStuckSince[entity] = 0.0;
         g_bManagedAPCDropping[entity] = false;
+        g_bManagedAPCGuarding[entity] = false;
         for (int axis = 0; axis < 3; axis++)
             g_vManagedAPCLanding[entity][axis] = origin[axis];
         g_bManagedAssetAttackStarted[entity] = false;
@@ -4312,6 +4314,10 @@ bool FindVehicleEnemyCluster(int team, const float anchor[3], float radius, floa
 
 void UpdateAPCSkeletonPursuit(int entity, const float origin[3], float now)
 {
+    // Once the convoy falls back to guarding its last reachable position, do not
+    // let the nearby-enemy scanner retarget it and restart the blocked route.
+    if (g_bManagedAPCGuarding[entity])
+        return;
     if (now < g_fManagedAssetNextTargetScan[entity])
         return;
     g_fManagedAssetNextTargetScan[entity] = now + 0.10;
@@ -4521,7 +4527,9 @@ void TickAPC(int entity, float now)
                 if (now - g_fManagedAssetStuckSince[entity] >= 9.0)
                 {
                     // This SourcePawn controller cannot reproduce TF2 native NextBot/navmesh movement.
-                g_vManagedAssetTarget[entity][0] = origin[0];
+                    // Latch a stationary guard state: nearby enemies must not restart the blocked route.
+                    g_bManagedAPCGuarding[entity] = true;
+                    g_vManagedAssetTarget[entity][0] = origin[0];
                     g_vManagedAssetTarget[entity][1] = origin[1];
                     g_vManagedAssetTarget[entity][2] = origin[2];
                     g_vManagedAssetHomeTarget[entity][0] = origin[0];
