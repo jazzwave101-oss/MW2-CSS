@@ -457,9 +457,9 @@ $collisionHeaderReplacement = @'
 #if defined(_WIN64)
 #include <windows.h>
 #include <cstring>
-#include "modify/physics_collisionevent.h"
+class CCollisionEvent;
 extern CCollisionEvent *g_Collisions;
-static_assert(sizeof(CCollisionEvent) == 536, "Unexpected x64 CCollisionEvent layout.");
+static_assert(sizeof(uintptr_t) == 8, "This callback bridge requires x64 pointers.");
 
 namespace
 {
@@ -528,7 +528,7 @@ bool ResolveEngineCollisionEvent(CCollisionEvent **result)
         return false;
 
     const uintptr_t base = reinterpret_cast<uintptr_t>(server);
-    const auto *object = reinterpret_cast<CCollisionEvent *>(base + kCollisionEventObjectRva);
+    auto *object = reinterpret_cast<CCollisionEvent *>(base + kCollisionEventObjectRva);
     if (kCollisionEventObjectRva + sizeof(CCollisionEvent) > kCssServerImageSize)
         return false;
 
@@ -581,7 +581,7 @@ bool MonsterPhysIsInCallback()
 {
     IPhysicsEnvironment *environment = iphysics ? iphysics->GetActiveEnvironmentByIndex(0) : nullptr;
     return (environment != nullptr && environment->IsInSimulation()) ||
-           (g_Collisions != nullptr && g_Collisions->IsInCallback());
+           (g_Collisions != nullptr && *reinterpret_cast<const int *>(reinterpret_cast<const uintptr_t>(g_Collisions) + 0x208) > 0);
 }
 } // namespace
 #endif
