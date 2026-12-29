@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.6-dev9"
+#define PLUGIN_VERSION "0.7.6-dev10"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -310,8 +310,8 @@ float g_fNextMedicAura[MAXPLAYERS + 1];
 float g_fVSATActiveUntil[4];
 float g_fVSATSpottedUntil[4][MAXPLAYERS + 1];
 float g_fNextVSATVisualTick;
-int g_iVSATGlowSprite = -1;
-int g_iRadarSpotOffset = -1;
+int g_iVSATGlowSprite;
+int g_iRadarSpotOffset;
 bool g_bRadarManagerHooked;
 float g_fScoutRageUntil[MAXPLAYERS + 1];
 float g_fInvisibilityUntil[MAXPLAYERS + 1];
@@ -335,22 +335,22 @@ float g_vBombSite[BOMBSITE_COUNT][3];
 char g_sBombSiteName[BOMBSITE_COUNT][32];
 bool g_bHostageMap;
 bool g_bBombSiteValid[BOMBSITE_COUNT];
-int g_iExplosionSprite = -1;
-int g_iSmokeSprite = -1;
-int g_iAPCTracerSprite = -1;
-int g_iAPCModelIndex = 0;
-int g_iSentryModelIndex = 0;
-int g_iTurretModelIndex = 0;
-int g_iDispenserModelIndex = 0;
-int g_iChopperModelIndex = 0;
+int g_iExplosionSprite;
+int g_iSmokeSprite;
+int g_iAPCTracerSprite;
+int g_iAPCModelIndex;
+int g_iSentryModelIndex;
+int g_iTurretModelIndex;
+int g_iDispenserModelIndex;
+int g_iChopperModelIndex;
 bool g_bTF2SentryModelActive;
-int g_iGunshipModelIndex = 0;
-int g_iDropshipModelIndex = 0;
-int g_iBarrelModelIndex = 0;
-int g_iCombineSMGModelIndex = 0;
-int g_iCombineShotgunModelIndex = 0;
-int g_iRocketModelIndex = 0;
-int g_iGrenadeModelIndex = 0;
+int g_iGunshipModelIndex;
+int g_iDropshipModelIndex;
+int g_iBarrelModelIndex;
+int g_iCombineSMGModelIndex;
+int g_iCombineShotgunModelIndex;
+int g_iRocketModelIndex;
+int g_iGrenadeModelIndex;
 char g_sAPCModel[PLATFORM_MAX_PATH];
 char g_sSentryModel[PLATFORM_MAX_PATH];
 char g_sTurretModel[PLATFORM_MAX_PATH];
@@ -493,6 +493,14 @@ public Plugin myinfo =
 
 public void OnPluginStart()
 {
+    // Set sprite-index sentinels here rather than in static global initializers.
+    // This keeps initialization bytecode simple on the 1.13 SourcePawn VM.
+    g_iVSATGlowSprite = -1;
+    g_iRadarSpotOffset = -1;
+    g_iExplosionSprite = -1;
+    g_iSmokeSprite = -1;
+    g_iAPCTracerSprite = -1;
+
     g_cvEnabled = CreateConVar("sm_cssmw2_enabled", "1", "Enable the CS:S MW2 doctrine plugin.", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvKillThreshold[0] = CreateConVar("sm_cssmw2_kill_tier1", "3", "Kills required for Conventional reward 1.", FCVAR_NONE, true, 1.0, true, 50.0);
     g_cvKillThreshold[1] = CreateConVar("sm_cssmw2_kill_tier2", "5", "Kills required for Conventional reward 2.", FCVAR_NONE, true, 1.0, true, 50.0);
