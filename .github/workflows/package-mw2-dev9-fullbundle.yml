@@ -1,0 +1,76 @@
+name: Package MW2 dev9 with optional Monster x64 dependency
+
+on:
+  push:
+    paths:
+      - ".github/workflows/package-mw2-dev9-fullbundle.yml"
+      - "scripting/**"
+      - "cfg/**"
+      - "configs/**"
+      - "CHANGELOG_v0.7.6-dev9.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2022
+    steps:
+      - name: Check out MW2 project
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check out upstream Monster dependency files
+        uses: actions/checkout@v7
+        with:
+          repository: mipek/npcs-in-css
+          ref: master
+          path: vendor/npcs-in-css
+          persist-credentials: false
+
+      - name: Download matching SourceMod compiler
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'sourcemod-1.13.0-git7481-windows.zip'
+          $root = Join-Path $env:RUNNER_TEMP 'sourcemod-7481'
+          Invoke-WebRequest -Uri 'https://sm.alliedmods.net/smdrop/1.13/sourcemod-1.13.0-git7481-windows.zip' -OutFile $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath $root -Force
+          $compiler = Join-Path $root 'addons/sourcemod/scripting/spcomp.exe'
+          $include = Join-Path $root 'addons/sourcemod/scripting/include'
+          if (-not (Test-Path $compiler)) { throw "spcomp.exe missing: $compiler" }
+          "SPCOMP=$compiler" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "SM_INCLUDE=$include" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Compile MW2 gameplay plugin
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          & $env:SPCOMP 'scripting/css_mw2_doctrines.sp' "-i$env:SM_INCLUDE" '-obuild/css_mw2_doctrines.smx'
+          if ($LASTEXITCODE -ne 0) { throw "MW2 SourcePawn compile failed: $LASTEXITCODE" }
+          if (-not (Test-Path 'build/css_mw2_doctrines.smx')) { throw 'MW2 .smx output missing.' }
+
+      - name: Compile MW2-safe Monster Core helper
+        shell: pwsh
+        run: |
+          $upstream = 'vendor/npcs-in-css/_game_server_files/scripting/monster_core.sp'
+          $include = 'vendor/npcs-in-css/_game_server_files/scripting/include'
+          $source = 'build/monster_core_mw2.sp'
+          $output = 'build/monster_core_mw2.smx'
+          $text = Get-Content -LiteralPath $upstream -Raw
+          $old = 'CreateConVar("monster_respawn_on_death", "2.0"'
+          $new = 'CreateConVar("monster_respawn_on_death", "0.0"'
+          if (-not $text.Contains($old)) { throw 'Could not find upstream respawn CVar default to disable it.' }
+          $text = $text.Replace($old, $new)
+          Set-Content -LiteralPath $source -Value $text -Encoding utf8
+          & $env:SPCOMP $source "-i$env:SM_INCLUDE" "-i$include" "-o$output"
+          if ($LASTEXITCODE -ne 0) { throw "Monster Core SourcePawn compile failed: $LASTEXITCODE" }
+          if (-not (Test-Path $output)) { throw 'Monster Core .smx output missing.' }
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value 'Monster Core helper compiled with player auto-respawn disabled (MW2-safe default).'
+
+      - name: Assemble install bundle
+        shell: pwsh
+        run: |
+          $root = 'build/package'
+          New-Item -ItemType Directory -Force -Path 
