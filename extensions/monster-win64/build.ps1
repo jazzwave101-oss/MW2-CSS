@@ -558,46 +558,27 @@ $signText = $signText.Replace($oldGameRulesAddress, $newGameRulesAddress)
 
 # SimThink's old rel32 decoder stored an x64 address in DWORD. Keep the pointer
 # full-width and interpret the embedded displacement as a signed 32-bit value.
-$oldSimThinkDecode = @"
-        DWORD call_ptr;
-        if(!g_pGameConf->GetMemSig("SimThink_EntityChanged_cdecl", (void**)&call_ptr))
-        {
-            assert(0);
-            return;
-        }
-        int call_offs = -1;
-        if(!g_pGameConf->GetOffset("SimThink_CallOffs", &call_offs))
-        {
-            assert(0);
-            return;
-        }
-
-        call_ptr += call_offs;
-        DWORD dwJmpOffs = *(DWORD*)call_ptr;
-        func = (func_t)(call_ptr + 4 + dwJmpOffs);
-"@
-$newSimThinkDecode = @"
-        void *call_ptr = nullptr;
-        if(!g_pGameConf->GetMemSig("SimThink_EntityChanged_cdecl", &call_ptr))
-        {
-            assert(0);
-            return;
-        }
-        int call_offs = -1;
-        if(!g_pGameConf->GetOffset("SimThink_CallOffs", &call_offs))
-        {
-            assert(0);
-            return;
-        }
-
-        auto *callAddress = static_cast<unsigned char *>(call_ptr) + call_offs;
-        const std::int32_t jumpOffset = *reinterpret_cast<const std::int32_t *>(callAddress);
-        func = reinterpret_cast<func_t>(callAddress + sizeof(jumpOffset) + jumpOffset);
-"@
-if (-not $signText.Contains($oldSimThinkDecode)) {
-    throw "Could not find the 32-bit SimThink relative-call decoder."
+$simThinkStart = $signText.IndexOf("void HelperFunction::SimThink_EntityChanged")
+$simThinkEnd = $signText.IndexOf("#else", $simThinkStart)
+if ($simThinkStart -lt 0 -or $simThinkEnd -le $simThinkStart) {
+    throw "Could not isolate the Windows SimThink relative-call block."
 }
-$signText = $signText.Replace($oldSimThinkDecode, $newSimThinkDecode)
+$simThinkBlock = $signText.Substring($simThinkStart, $simThinkEnd - $simThinkStart)
+$simThinkReplacements = @(
+    @{ Old = "DWORD call_ptr;"; New = "void *call_ptr = nullptr;" },
+    @{ Old = "(void**)&call_ptr"; New = "&call_ptr" },
+    @{ Old = "call_ptr += call_offs;"; New = "auto *callAddress = static_cast<unsigned char *>(call_ptr) + call_offs;" },
+    @{ Old = "DWORD dwJmpOffs = *(DWORD*)call_ptr;"; New = "const std::int32_t jumpOffset = *reinterpret_cast<const std::int32_t *>(callAddress);" },
+    @{ Old = "func = (func_t)(call_ptr + 4 + dwJmpOffs);"; New = "func = reinterpret_cast<func_t>(callAddress + sizeof(jumpOffset) + jumpOffset);" }
+)
+foreach ($item in $simThinkReplacements) {
+    $count = ([regex]::Matches($simThinkBlock, [regex]::Escape($item.Old))).Count
+    if ($count -ne 1) {
+        throw "Expected one SimThink token '$($item.Old)'; found $count."
+    }
+    $simThinkBlock = $simThinkBlock.Replace($item.Old, $item.New)
+}
+$signText = $signText.Substring(0, $simThinkStart) + $simThinkBlock + $signText.Substring($simThinkEnd)
 if (-not $signText.Contains("#include <cstdint>")) {
     $signText = "#include <cstdint>" + [Environment]::NewLine + $signText
 }
