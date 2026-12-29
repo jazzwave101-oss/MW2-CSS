@@ -4,7 +4,7 @@ A Counter-Strike: Source (Source 1) gameplay project bringing MW2-style killstre
 
 ## Current development state
 
-The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`; the current working source is v0.7.6-dev7. GitHub Actions run #86 compiled v0.7.6-dev7 with SourceMod 1.13.0.7481: **0 errors, 252 warnings**. The changes are in draft PR #6; APC landing, bot loadout use, shield operation and new air-support behaviour still require Windows x64 live testing.
+The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`; the current working source is v0.7.6-dev8. GitHub Actions run #86 compiled v0.7.6-dev7 with SourceMod 1.13.0.7481: **0 errors, 252 warnings**. The changes are in draft PR #6; APC landing, bot loadout use, shield operation and new air-support behaviour still require Windows x64 live testing.
 
 ## v0.7.4 native gameplay stability pass
 
@@ -22,7 +22,7 @@ The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`; 
 - **Sentry model paths:** TF2 Level 3 sentry uses `sm_cssmw2_model_sentry`; the basic field turret now has its own `sm_cssmw2_model_turret` path. `!mw2_assetdiag` reports each local model path and its precache index.
 - **Hunter-Killer:** now launches an orange managed missile payload and applies damage at impact. A delayed visual-beam fallback keeps the strike functional if its missile model is missing.
 - **Demolition Strike:** target coordinates are snapped to ground, and Mixed Assault rocket/grenade spread is reduced to keep its 18 payloads closer to the selected target.
-- **APC insertion:** the APC is created 720 units above a clear spawn point and scripted down to the landing point before it starts moving. The visual stays at 85% scale while the path/collision hull is reduced to 68 × 52 × 52 units. Route navigation is still scripted SourcePawn steering, not TF2 native NextBot navigation; the new drop/hull behaviour requires live testing.
+- **APC insertion:** the APC is created 720 units above a clear spawn point and scripted down to the landing point before it starts moving. The visual now uses the stock CS:S Militia van (`models/props/cs_militia/van.mdl`) at 35% scale, roughly a large-crate-sized footprint, with a separate 44 × 28 × 36 navigation hull. When blocked by low cover, it performs a short animated jump arc (84 units high, 128 units forward) instead of instantly teleporting over the obstacle. Route navigation is still scripted SourcePawn steering, not TF2 native NextBot navigation; the new drop/hull behaviour requires live testing.
 - **Team balance:** `sm_cssmw2_disable_engine_autobalance 1` disables `mp_autoteambalance` and `mp_limitteams` while the plugin is active, then restores their previous values when it unloads.
 - **Agent selection:** living players can choose a different CS:S agent during buy time; the skin is queued for their next spawn/round. `kill` and `explode` are blocked during buy time, and the recurring doctrine popup is replaced by an agent-change hint.
 - **Strike ambience:** helicopter call-ins use CS:S `ambient/overhead/hel1.wav` / `hel2.wav`; Gunship/plane call-ins use `plane1.wav`, `plane2.wav` or `plane3.wav`.
