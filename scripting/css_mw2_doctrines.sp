@@ -667,6 +667,9 @@ public void OnMapStart()
 {
     g_fRoundStartTime = GetGameTime();
     g_fRoundStartGameTime = GetGameTime();
+    g_fNextBotAssetScan = 0.0;
+    for (int client = 1; client <= MaxClients; client++)
+        g_fBotAssetNextFire[client] = 0.0;
     PrecacheSound("ambient/overhead/hel1.wav", true);
     PrecacheSound("ambient/overhead/hel2.wav", true);
     PrecacheSound("ambient/overhead/plane1.wav", true);
