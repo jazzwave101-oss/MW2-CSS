@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.6-dev7"
+#define PLUGIN_VERSION "0.7.6-dev8"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -235,6 +235,10 @@ ConVar g_cvBotQuota;
 ConVar g_cvSkinAutoAssign;
 ConVar g_cvSkinRoleMap[8];
 ConVar g_cvAPCModel;
+ConVar g_cvAPCModelScale;
+ConVar g_cvAPCJumpHeight;
+ConVar g_cvAPCJumpDistance;
+ConVar g_cvAPCJumpDuration;
 ConVar g_cvSentryModel;
 ConVar g_cvTurretModel;
 ConVar g_cvChopperModel;
@@ -378,6 +382,12 @@ float g_fManagedAssetAttackInterval[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAssetAttackStarted[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAssetIncendiary[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAPCDropping[MW2_MAX_ASSET_ENTS];
+bool g_bManagedAPCJumping[MW2_MAX_ASSET_ENTS];
+float g_fManagedAPCJumpStartTime[MW2_MAX_ASSET_ENTS];
+float g_fManagedAPCJumpHeight[MW2_MAX_ASSET_ENTS];
+float g_vManagedAPCJumpStart[MW2_MAX_ASSET_ENTS][3];
+float g_vManagedAPCJumpEnd[MW2_MAX_ASSET_ENTS][3];
+float g_vManagedAPCJumpAngles[MW2_MAX_ASSET_ENTS][3];
 float g_vManagedAPCLanding[MW2_MAX_ASSET_ENTS][3];
 float g_vManagedAssetTarget[MW2_MAX_ASSET_ENTS][3];
 float g_vManagedAssetHomeTarget[MW2_MAX_ASSET_ENTS][3];
@@ -519,7 +529,11 @@ public void OnPluginStart()
     g_cvSkinRoleMap[5] = CreateConVar("sm_cssmw2_skin_t_guerilla_role", "6", "Role for T Guerilla skin: 5 Heavy, 6 Demoman, 7 Engineer, 8 Scout.", FCVAR_NONE, true, 5.0, true, 8.0);
     g_cvSkinRoleMap[6] = CreateConVar("sm_cssmw2_skin_t_leet_role", "7", "Role for T Leet skin: 5 Heavy, 6 Demoman, 7 Engineer, 8 Scout.", FCVAR_NONE, true, 5.0, true, 8.0);
     g_cvSkinRoleMap[7] = CreateConVar("sm_cssmw2_skin_t_phoenix_role", "8", "Role for T Phoenix skin: 5 Heavy, 6 Demoman, 7 Engineer, 8 Scout.", FCVAR_NONE, true, 5.0, true, 8.0);
-    g_cvAPCModel = CreateConVar("sm_cssmw2_model_apc", "models/props_vehicles/apc001.mdl", "APC convoy model; CS:S Compound APC model path.");
+    g_cvAPCModel = CreateConVar("sm_cssmw2_model_apc", "models/props/cs_militia/van.mdl", "APC convoy visual; stock CS:S Militia van model.");
+    g_cvAPCModelScale = CreateConVar("sm_cssmw2_apc_model_scale", "0.35", "APC model scale; 0.35 approximates a large Militia crate footprint.", FCVAR_NONE, true, 0.15, true, 1.0);
+    g_cvAPCJumpHeight = CreateConVar("sm_cssmw2_apc_jump_height", "84.0", "APC scripted jump arc height in units.", FCVAR_NONE, true, 24.0, true, 160.0);
+    g_cvAPCJumpDistance = CreateConVar("sm_cssmw2_apc_jump_distance", "128.0", "APC scripted jump travel distance in units.", FCVAR_NONE, true, 48.0, true, 256.0);
+    g_cvAPCJumpDuration = CreateConVar("sm_cssmw2_apc_jump_duration", "0.58", "APC jump arc duration in seconds.", FCVAR_NONE, true, 0.20, true, 1.50);
     g_cvSentryModel = CreateConVar("sm_cssmw2_model_sentry", "models/buildables/sentry3.mdl", "TF2 Level 3 sentry model; install under cstrike/models/buildables with matching materials.");
     g_cvTurretModel = CreateConVar("sm_cssmw2_model_turret", "models/combine_turrets/floor_turret.mdl", "Basic Engineer field turret; install the HL2 floor turret model under cstrike/models/combine_turrets.");
     g_cvChopperModel = CreateConVar("sm_cssmw2_model_chopper", "models/combine_helicopter.mdl", "HL2 Combine Helicopter model path; copy HL2 assets into cstrike/models.");
@@ -3878,6 +3892,9 @@ void RemoveManagedAsset(int entity)
     g_fManagedAssetHuntUntil[entity] = 0.0;
     g_fManagedAssetNextTargetScan[entity] = 0.0;
     g_bManagedAPCDropping[entity] = false;
+    g_bManagedAPCJumping[entity] = false;
+    g_fManagedAPCJumpStartTime[entity] = 0.0;
+    g_fManagedAPCJumpHeight[entity] = 0.0;
     g_iManagedAssetSentryLevel[entity] = 0;
     g_iManagedAssetSentryTarget[entity] = 0;
     g_bManagedAssetTF2SentryVisual[entity] = false;
@@ -3953,6 +3970,93 @@ bool FindTeamSpawnRoomAnchor(int team, float spawn[3], float spawnAngles[3])
     return found;
 }
 
+// Keep collision/navigation bounds separate from the model's studio hitboxes.
+// This compact hull represents the crate-sized APC body used by the scripted controller.
+void GetAPCCollisionHull(float mins[3], float maxs[3])
+{
+    mins[0] = -22.0;
+    mins[1] = -14.0;
+    mins[2] = 0.0;
+    maxs[0] = 22.0;
+    maxs[1] = 14.0;
+    maxs[2] = 36.0;
+}
+
+bool TryStartAPCJump(int entity, const float origin[3], const float direction[3], float now)
+{
+    float jumpHeight = g_cvAPCJumpHeight.FloatValue;
+    float jumpDistance = g_cvAPCJumpDistance.FloatValue;
+    static const float jumpTurnOffsets[9] =
+    {
+        0.0, 0.349066, -0.349066, 0.785398, -0.785398,
+        1.22173, -1.22173, 1.74533, -1.74533
+    };
+
+    for (int attempt = 0; attempt < sizeof(jumpTurnOffsets); attempt++)
+    {
+        float yaw = jumpTurnOffsets[attempt];
+        float dir[3], raisedStart[3], raisedFinish[3];
+        dir[0] = direction[0] * Cosine(yaw) - direction[1] * Sine(yaw);
+        dir[1] = direction[0] * Sine(yaw) + direction[1] * Cosine(yaw);
+        dir[2] = 0.0;
+        NormalizeVector(dir, dir);
+
+        for (int axis = 0; axis < 3; axis++)
+        {
+            raisedStart[axis] = origin[axis];
+            raisedFinish[axis] = origin[axis] + dir[axis] * jumpDistance;
+        }
+        raisedStart[2] += jumpHeight;
+        raisedFinish[2] += jumpHeight;
+
+        // Check the vertical lift and the elevated travel segment before starting the arc.
+        if (!APCStepIsClear(entity, origin, raisedStart)
+            || !APCStepIsClear(entity, raisedStart, raisedFinish))
+            continue;
+
+        float floorStart[3], floorEnd[3], normal[3], landed[3];
+        floorStart[0] = raisedFinish[0];
+        floorStart[1] = raisedFinish[1];
+        floorStart[2] = raisedFinish[2] + 96.0;
+        floorEnd[0] = raisedFinish[0];
+        floorEnd[1] = raisedFinish[1];
+        floorEnd[2] = origin[2] - 96.0;
+        Handle floorTrace = TR_TraceRayFilterEx(floorStart, floorEnd, MASK_SOLID,
+            RayType_EndPoint, TraceFilter_APCPath, entity);
+        bool floorFound = floorTrace != INVALID_HANDLE && TR_DidHit(floorTrace);
+        if (floorFound)
+        {
+            TR_GetPlaneNormal(floorTrace, normal);
+            TR_GetEndPosition(landed, floorTrace);
+        }
+        if (floorTrace != INVALID_HANDLE)
+            delete floorTrace;
+        if (!floorFound || normal[2] < 0.60)
+            continue;
+
+        landed[2] += 4.0;
+        if (!APCStepIsClear(entity, landed, landed))
+            continue;
+
+        float jumpAngles[3];
+        GetVectorAngles(dir, jumpAngles);
+        jumpAngles[0] = 0.0;
+        jumpAngles[2] = 0.0;
+        for (int axis = 0; axis < 3; axis++)
+        {
+            g_vManagedAPCJumpStart[entity][axis] = origin[axis];
+            g_vManagedAPCJumpEnd[entity][axis] = landed[axis];
+            g_vManagedAPCJumpAngles[entity][axis] = jumpAngles[axis];
+        }
+        g_fManagedAPCJumpStartTime[entity] = now;
+        g_fManagedAPCJumpHeight[entity] = jumpHeight;
+        g_bManagedAPCJumping[entity] = true;
+        g_fManagedAssetStuckSince[entity] = 0.0;
+        return true;
+    }
+    return false;
+}
+
 bool FindOpenAPCSpawn(int team, float spawn[3], float spawnAngles[3])
 {
     float anchor[3], anchorAngles[3];
@@ -3980,8 +4084,9 @@ bool FindOpenAPCSpawn(int team, float spawn[3], float spawnAngles[3])
             }
             if (floorTrace != INVALID_HANDLE) delete floorTrace;
             if (!groundFound) continue;
-            // The visual remains full size; this deliberately compact hull is only for route clearance.
-            float mins[3] = {-34.0, -26.0, 0.0}, maxs[3] = {34.0, 26.0, 52.0};
+            // Match the compact visual with a separate navigation hull.
+            float mins[3], maxs[3];
+            GetAPCCollisionHull(mins, maxs);
             Handle atPoint = TR_TraceHullFilterEx(candidate, candidate, mins, maxs, MASK_SOLID, TraceFilter_APCPath, -1);
             bool clear = atPoint != INVALID_HANDLE && !TR_DidHit(atPoint) && !TR_StartSolid(atPoint);
             if (atPoint != INVALID_HANDLE) delete atPoint;
@@ -4039,10 +4144,13 @@ bool StartAPCConvoy(int owner, const float target[3], bool supportCall)
         PrintToChat(owner, "\x04[MW2]\x01 APC creation failed. Check model collision data and server console errors.");
         return false;
     }
+    float modelScale = g_cvAPCModelScale.FloatValue;
+    if (modelScale < 0.15) modelScale = 0.15;
+    if (modelScale > 1.0) modelScale = 1.0;
     if (HasEntProp(apc, Prop_Send, "m_flModelScale"))
-        SetEntPropFloat(apc, Prop_Send, "m_flModelScale", 0.85);
-    float apcMins[3] = {-34.0, -26.0, 0.0};
-    float apcMaxs[3] = {34.0, 26.0, 52.0};
+        SetEntPropFloat(apc, Prop_Send, "m_flModelScale", modelScale);
+    float apcMins[3], apcMaxs[3];
+    GetAPCCollisionHull(apcMins, apcMaxs);
     if (HasEntProp(apc, Prop_Data, "m_vecMins")) SetEntPropVector(apc, Prop_Data, "m_vecMins", apcMins);
     if (HasEntProp(apc, Prop_Data, "m_vecMaxs")) SetEntPropVector(apc, Prop_Data, "m_vecMaxs", apcMaxs);
     g_bManagedAPCDropping[apc] = true;
@@ -4071,9 +4179,9 @@ public bool TraceFilter_APCPath(int entity, int contentsMask, any data)
 
 bool APCStepIsClear(int entity, const float start[3], const float finish[3])
 {
-    // Full approximate APC chassis clearance envelope.
-    float mins[3] = {-34.0, -26.0, 0.0};
-    float maxs[3] = {34.0, 26.0, 52.0};
+    // Small van-sized chassis clearance envelope, deliberately independent of model hitboxes.
+    float mins[3], maxs[3];
+    GetAPCCollisionHull(mins, maxs);
     Handle trace = TR_TraceHullFilterEx(start, finish, mins, maxs, MASK_SOLID, TraceFilter_APCPath, entity);
     if (trace == INVALID_HANDLE)
         return false;
@@ -4231,6 +4339,29 @@ void TickAPC(int entity, float now)
         PrintToChatAll("\x04[MW2]\x03 An APC has landed and is joining the fight!");
         return;
     }
+    if (g_bManagedAPCJumping[entity])
+    {
+        float duration = g_cvAPCJumpDuration.FloatValue;
+        float progress = (now - g_fManagedAPCJumpStartTime[entity]) / duration;
+        if (progress >= 1.0)
+        {
+            float landed[3];
+            for (int axis = 0; axis < 3; axis++)
+                landed[axis] = g_vManagedAPCJumpEnd[entity][axis];
+            TeleportEntity(entity, landed, g_vManagedAPCJumpAngles[entity], NULL_VECTOR);
+            g_bManagedAPCJumping[entity] = false;
+            g_fManagedAssetStuckSince[entity] = 0.0;
+            return;
+        }
+        if (progress < 0.0) progress = 0.0;
+        float jumpPosition[3];
+        for (int axis = 0; axis < 3; axis++)
+            jumpPosition[axis] = g_vManagedAPCJumpStart[entity][axis]
+                + (g_vManagedAPCJumpEnd[entity][axis] - g_vManagedAPCJumpStart[entity][axis]) * progress;
+        jumpPosition[2] += Sine(progress * 3.14159265) * g_fManagedAPCJumpHeight[entity];
+        TeleportEntity(entity, jumpPosition, g_vManagedAPCJumpAngles[entity], NULL_VECTOR);
+        return;
+    }
     UpdateAPCSkeletonPursuit(entity, origin, now);
     if (now >= g_fManagedAssetNextAttack[entity])
         FireAPCTurret(entity, origin, now);
@@ -4283,58 +4414,8 @@ void TickAPC(int entity, float now)
             moved = true;
             break;
         }
-        if (!moved)
-        {
-            // Simulated short jump: try stepping over low cover/crates in the
-            // same direction before declaring the route blocked.
-            static const float jumpHeights[3] = {36.0, 60.0, 84.0};
-            for (int jump = 0; jump < sizeof(jumpHeights) && !moved; jump++)
-            {
-                for (int attempt = 0; attempt < sizeof(turnOffsets) && !moved; attempt++)
-                {
-                    float yaw = turnOffsets[attempt];
-                    float dir[3], raisedStart[3], raisedFinish[3];
-                    dir[0] = delta[0] * Cosine(yaw) - delta[1] * Sine(yaw);
-                    dir[1] = delta[0] * Sine(yaw) + delta[1] * Cosine(yaw);
-                    dir[2] = 0.0;
-                    for (int axis = 0; axis < 3; axis++)
-                    {
-                        raisedStart[axis] = origin[axis];
-                        raisedFinish[axis] = origin[axis] + dir[axis] * step;
-                    }
-                    raisedStart[2] += jumpHeights[jump];
-                    raisedFinish[2] += jumpHeights[jump];
-                    // The chassis must be able to rise vertically before it can
-                    // traverse the obstacle at the elevated height.
-                    if (!APCStepIsClear(entity, origin, raisedStart)
-                        || !APCStepIsClear(entity, raisedStart, raisedFinish))
-                        continue;
-
-                    float floorStart[3], floorEnd[3], normal[3], landed[3];
-                    floorStart[0] = raisedFinish[0]; floorStart[1] = raisedFinish[1]; floorStart[2] = raisedFinish[2] + 90.0;
-                    floorEnd[0] = raisedFinish[0]; floorEnd[1] = raisedFinish[1]; floorEnd[2] = origin[2] - 80.0;
-                    Handle floorTrace = TR_TraceRayFilterEx(floorStart, floorEnd, MASK_SOLID, RayType_EndPoint, TraceFilter_APCPath, entity);
-                    bool floorFound = floorTrace != INVALID_HANDLE && TR_DidHit(floorTrace);
-                    if (floorFound)
-                    {
-                        TR_GetPlaneNormal(floorTrace, normal);
-                        TR_GetEndPosition(landed, floorTrace);
-                    }
-                    if (floorTrace != INVALID_HANDLE)
-                        delete floorTrace;
-                    if (!floorFound || normal[2] < 0.60)
-                        continue;
-                    landed[2] += 7.0;
-                    if (!APCStepIsClear(entity, landed, landed))
-                        continue;
-                    float jumpAngles[3];
-                    GetVectorAngles(dir, jumpAngles);
-                    TeleportEntity(entity, landed, jumpAngles, NULL_VECTOR);
-                    g_fManagedAssetStuckSince[entity] = 0.0;
-                    moved = true;
-                }
-            }
-        }
+        if (!moved && TryStartAPCJump(entity, origin, delta, now))
+            return;
         if (!moved)
         {
             if (g_fManagedAssetStuckSince[entity] <= 0.0)
@@ -4742,7 +4823,7 @@ void FireAPCTurret(int entity, const float origin[3], float now)
 {
     int team = g_iManagedAssetTeam[entity];
     float start[3];
-    start[0] = origin[0]; start[1] = origin[1]; start[2] = origin[2] + 66.0;
+    start[0] = origin[0]; start[1] = origin[1]; start[2] = origin[2] + 36.0;
     int bestTarget = 0;
     float bestDistance = (g_fManagedAssetRadius[entity] > 0.0) ? g_fManagedAssetRadius[entity] : g_cvAPCRange.FloatValue;
     float bestEnd[3];
