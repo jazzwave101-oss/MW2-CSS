@@ -42,7 +42,7 @@ jobs:
           $outputDir = 'build'
           $output = Join-Path $outputDir 'css_mw2_doctrines.smx'
           New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
-          & $env:SPCOMP $source "-i$env:SM_INCLUDE" "-o$output"
+          & $env:SPCOMP $source "-i$env:SM_INCLUDE" "-iscripting/include" "-o$output"
           if ($LASTEXITCODE -ne 0) { throw "SourcePawn compilation failed with exit code $LASTEXITCODE" }
           if (-not (Test-Path $output)) { throw "Compiler reported success but no output was created: $output" }
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### SourcePawn compile passed (SourceMod 1.13.0-git7527)"
