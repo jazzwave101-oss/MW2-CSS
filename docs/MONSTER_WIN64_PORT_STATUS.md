@@ -9,11 +9,12 @@ Port the upstream NPCs-in-CS:S native extension to the user's Windows x64 Counte
 - Upstream NPC extension: `mipek/npcs-in-css`, commit `d5e93565557839f31bf060eb24fb65d3898e8f44` (September 25, 2024).
 - SourceMod: `b41188c7c`, including its SafetyHook submodule.
 - AlliedModders CS:S SDK: commit `286b555929381b82adb0ccc9a1c793bde0e9e0bf`; includes Windows x64 import libraries under `lib/public/x64`.
-- Metamod:Source headers: commit `551efc551e811a88370d7d77e9199bc8dbfcde2a`.
+- Metamod:Source headers: commit `7ec0f16948ab3a0910a98b4ac10e1c0e360d5339` (pre-KHook revision retaining the SourceHook headers required by upstream NPC source).
 
 ## Work done in this phase
 
 - Adds a reproducible Windows 2022 / Visual Studio 2022 x64 build workflow.
+- Pins Metamod to the pre-KHook revision that still ships `core/sourcehook/sh_list.h`, required by the original NPC source.
 - Replaces the upstream custom IA-32 trampoline detours with SourceMod's SafetyHook-backed CDetour implementation.
 - Replaces the old Linux/32-bit CMake compiler flags and link configuration with MSVC x64 and the CS:S SDK x64 libraries.
 - Guards Linux-only `dladdr` / `dlopen` symbol resolution from the Windows build.
@@ -41,4 +42,4 @@ Once x64 gamedata and layout checks are validated, remove the intentional `SDK_O
 
 ## Current status
 
-This branch is an experimental port/build track, not a working replacement for the Linux extension yet. A CI build is required to identify remaining MSVC incompatibilities. Compile success and AMD64 PE verification do not imply successful in-game NPC AI.
+This branch is an experimental port/build track, not a working replacement for the Linux extension yet. A CI build is required to identify remaining MSVC incompatibilities. The first attempt after the SourceHook correction is running; the last completed attempt failed because the newer Metamod header revision had removed `sh_list.h`. Compile success and AMD64 PE verification do not imply successful in-game NPC AI.
