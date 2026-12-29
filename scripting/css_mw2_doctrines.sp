@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.6-dev12"
+#define PLUGIN_VERSION "0.7.6-dev13"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -1548,7 +1548,7 @@ void ShowKillstreakMenu(int client)
     char roleName[48], title[128], progress[16];
     GetRoleName(role, roleName, sizeof(roleName));
     FormatKillProgress(g_fKillProgress[client], progress, sizeof(progress));
-    Format(title, sizeof(title), "%s CONVENTIONAL KILLSTREAKS\nProgress: %s kills (half of this life lost on death)", roleName, progress);
+    Format(title, sizeof(title), "%s CONVENTIONAL KILLSTREAKS\nProgress: %s kills (cycle resets after reward 4)", roleName, progress);
     Menu menu = new Menu(MenuHandler_Killstreak);
     menu.SetTitle(title);
 
@@ -1750,7 +1750,7 @@ void ShowHelpPage(int client, int page)
         menu.AddItem("INFO", "!class detects your role from your current CS:S skin; !doctrine changes doctrine.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "!loadout shows your current role, doctrine, progress and reward stock.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Targeted killstreaks: choose A/B on detected de_ bombsites; other maps use your crosshair.", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "Death removes half of your current-life kills from progress; earlier progress and earned stock remain.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "After all 4 rewards are reached, progress resets for another cycle. Death removes half of current-life kills in the active cycle; earned stock remains.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Weapons, pickups, buying rules and cash are controlled by native CS:S.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Managed reinforcements last 180 seconds and survive round transitions; map changes clean them up.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Diagnostics: !mw2_botdiag | optional NPC extension: !mw2_npcdiag", ITEMDRAW_DISABLED);
@@ -2428,21 +2428,43 @@ void AwardConventionalKill(int client)
     float previousProgress = g_fKillProgress[client];
     g_iLifeKillCount[client]++;
     g_fKillProgress[client] += 1.0;
+    bool completedCycle = true;
+
     for (int slot = 0; slot < REWARD_SLOTS; slot++)
     {
         float threshold = float(GetKillThreshold(slot));
         if (previousProgress < threshold && g_fKillProgress[client] >= threshold)
         {
-            if (g_iRewardStock[client][role][slot] < 3)
-                g_iRewardStock[client][role][slot]++;
             char reward[80];
             GetConventionalRewardName(role, slot, reward, sizeof(reward));
-            PrintToChat(client, "\x04[MW2]\x01 Killstreak unlocked: %s. Use !ks to activate it.", reward);
+            if (g_iRewardStock[client][role][slot] < 3)
+            {
+                g_iRewardStock[client][role][slot]++;
+                PrintToChat(client, "\x04[MW2]\x01 Killstreak unlocked: %s (%d/3 stock). Use !ks to activate it.", reward, g_iRewardStock[client][role][slot]);
+            }
+            else
+            {
+                PrintToChat(client, "\x04[MW2]\x01 %s threshold reached, but its stock is already full (3/3).", reward);
+            }
         }
+        if (g_fKillProgress[client] < threshold)
+            completedCycle = false;
     }
+
+    if (completedCycle)
+    {
+        // The fourth/highest configured threshold completes one full reward
+        // cycle. Preserve earned reward stock, but start progress afresh.
+        g_fKillProgress[client] = 0.0;
+        // Kills from the completed cycle are no longer pending death-penalty
+        // progress; only kills in the new cycle count against the next one.
+        g_iLifeKillCount[client] = 0;
+        PrintToChat(client, "\x04[MW2]\x01 FULL KILLSTREAK CYCLE COMPLETE! Progress reset. Your earned reward stock is preserved; start the next cycle!");
+    }
+
     char progress[16];
     FormatKillProgress(g_fKillProgress[client], progress, sizeof(progress));
-    PrintToChat(client, "\x04[MW2]\x01 Killstreak progress: %s kills. Death removes half of this life's kills from progress.", progress);
+    PrintToChat(client, "\x04[MW2]\x01 Killstreak progress: %s kills. Progress resets after all 4 rewards are reached; death removes half of this life's current-cycle kills.", progress);
 }
 
 void AwardWarCredits(int client, int amount)
