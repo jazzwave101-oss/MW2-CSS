@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.6-dev8"
+#define PLUGIN_VERSION "0.7.6-dev9"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -288,7 +288,7 @@ int g_iOriginalLimitTeams;
 
 int g_iRole[MAXPLAYERS + 1];
 int g_iDoctrine[MAXPLAYERS + 1];
-float g_fKillProgress[MAXPLAYERS + 1]; // fractional Conventional progress; preserved across deaths
+float g_fKillProgress[MAXPLAYERS + 1]; // Conventional progress; halved on death, retained across rounds
 int g_iRewardStock[MAXPLAYERS + 1][ROLE_COUNT][REWARD_SLOTS];
 int g_iWarCredits[MAXPLAYERS + 1][ROLE_COUNT];
 int g_iHERemaining[MAXPLAYERS + 1];
@@ -1530,7 +1530,7 @@ void ShowKillstreakMenu(int client)
     char roleName[48], title[128], progress[16];
     GetRoleName(role, roleName, sizeof(roleName));
     FormatKillProgress(g_fKillProgress[client], progress, sizeof(progress));
-    Format(title, sizeof(title), "%s CONVENTIONAL KILLSTREAKS\nProgress: %s kills (retained after death)", roleName, progress);
+    Format(title, sizeof(title), "%s CONVENTIONAL KILLSTREAKS\nProgress: %s kills (halved on death)", roleName, progress);
     Menu menu = new Menu(MenuHandler_Killstreak);
     menu.SetTitle(title);
 
@@ -2423,7 +2423,7 @@ void AwardConventionalKill(int client)
     }
     char progress[16];
     FormatKillProgress(g_fKillProgress[client], progress, sizeof(progress));
-    PrintToChat(client, "\x04[MW2]\x01 Killstreak progress: %s kills (progress retained across lives).", progress);
+    PrintToChat(client, "\x04[MW2]\x01 Killstreak progress: %s kills. Death halves remaining progress.", progress);
 }
 
 void AwardWarCredits(int client, int amount)
@@ -2932,8 +2932,17 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
     int attacker = GetClientOfUserId(event.GetInt("attacker"));
     if (IsValidClient(victim))
     {
-        // Conventional progress, reward stock, Support credits and unused War Machine shells
-        // intentionally survive death. Only temporary/per-life combat effects are cleared.
+        // Death halves unspent Conventional progress only. Earned reward stock,
+        // Support War Credits and unused War Machine shells remain persistent.
+        if (g_iDoctrine[victim] == Doctrine_Conventional && g_fKillProgress[victim] > 0.0)
+        {
+            char previousProgress[16], remainingProgress[16];
+            FormatKillProgress(g_fKillProgress[victim], previousProgress, sizeof(previousProgress));
+            g_fKillProgress[victim] *= 0.5;
+            FormatKillProgress(g_fKillProgress[victim], remainingProgress, sizeof(remainingProgress));
+            PrintToChat(victim, "\x04[MW2]\x01 Death penalty: killstreak progress halved (%s -> %s). Earned reward stock is preserved.", previousProgress, remainingProgress);
+        }
+
         g_iHERemaining[victim] = 0;
         g_bHeavyArmorCacheActive[victim] = false;
         g_fDamageBoostUntil[victim] = 0.0;
