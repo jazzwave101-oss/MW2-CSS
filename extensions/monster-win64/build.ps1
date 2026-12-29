@@ -130,8 +130,11 @@ target_compile_definitions(npcs-in-css PRIVATE
     _CRT_SECURE_NO_WARNINGS
     _CRT_NONSTDC_NO_DEPRECATE
     _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING
+    NOMINMAX
     BASEENTITY_H
+    BASEENTITY_SHARED_H
     ENTITYOUTPUT_H
+    UTIL_H
     UTIL_SHARED_H
     stricmp=_stricmp
     strnicmp=_strnicmp
@@ -486,19 +489,41 @@ if ($conceptFilesChanged -eq 0) {
     throw "Could not locate any legacy 'concept' identifiers in the upstream C++ sources."
 }
 
-# The 64-bit HL2SDK already defines AI_TaskFailureCode_t as intp (pointer-sized).
-# Upstream hard-codes it to int, which conflicts with the SDK and would also
-# truncate MakeFailCode(string) pointer payloads on Win64.
-$AiComponentFile = Join-Path $NpcRoot "CEntity\\AI\\CAI_component.h"
+# The x64 HL2SDK defines the pointer-sized task-failure type in ai_task.h.
+# Both legacy headers independently redeclare it as int; remove both copies and
+# include the SDK definition before CAI_Component first uses the type.
+$AiComponentFile = Join-Path $NpcRoot "CEntity\AI\CAI_component.h"
 $aiComponent = Get-Content -LiteralPath $AiComponentFile -Raw
-$legacyTaskFailureAlias = "typedef int AI_TaskFailureCode_t;"
-if (-not $aiComponent.Contains($legacyTaskFailureAlias)) {
-    throw "Could not locate the upstream 32-bit AI_TaskFailureCode_t alias."
+$componentAlias = "typedef int AI_TaskFailureCode_t;"
+if (-not $aiComponent.Contains($componentAlias)) {
+    throw "Could not find the legacy task-failure typedef in CAI_component.h."
 }
-$aiComponent = $aiComponent.Replace(
-    $legacyTaskFailureAlias,
-    "// Use AI_TaskFailureCode_t from the HL2SDK (intp on x64).")
+$aiComponent = $aiComponent.Replace($componentAlias, "// Use AI_TaskFailureCode_t from the x64 HL2SDK.")
+$aiHullInclude = '#include <ai_hull.h>'
+if (-not $aiComponent.Contains($aiHullInclude)) {
+    throw "Could not find the ai_hull.h include in CAI_component.h."
+}
+if (-not $aiComponent.Contains('#include "ai_task.h"')) {
+    $aiComponent = $aiComponent.Replace($aiHullInclude, $aiHullInclude + [Environment]::NewLine + '#include "ai_task.h"')
+}
 Set-Content -LiteralPath $AiComponentFile -Value $aiComponent -Encoding utf8NoBOM
+
+$AiNavigatorFile = Join-Path $NpcRoot "CEntity\AI\CAI_Navigator.h"
+$aiNavigator = Get-Content -LiteralPath $AiNavigatorFile -Raw
+if (-not $aiNavigator.Contains($componentAlias)) {
+    throw "Could not find the legacy task-failure typedef in CAI_Navigator.h."
+}
+$aiNavigator = $aiNavigator.Replace($componentAlias, "// Use AI_TaskFailureCode_t from CAI_component.h.")
+Set-Content -LiteralPath $AiNavigatorFile -Value $aiNavigator -Encoding utf8NoBOM
+
+# Replace the removed legacy SourceMod header name with its current equivalent.
+$WeaponReplaceFile = Join-Path $NpcRoot "Custom\weapon_replace.cpp"
+$weaponReplace = Get-Content -LiteralPath $WeaponReplaceFile -Raw
+if (-not $weaponReplace.Contains('#include "sm_stringhashmap.h"')) {
+    throw "Could not locate the legacy sm_stringhashmap.h include."
+}
+$weaponReplace = $weaponReplace.Replace('#include "sm_stringhashmap.h"', '#include "sm_hashmap.h"')
+Set-Content -LiteralPath $WeaponReplaceFile -Value $weaponReplace -Encoding utf8NoBOM
 
 # The x64 HL2SDK uses strong, pointer-sized string_t. The legacy framework
 # assertion only applies to the 32-bit weak-string_t configuration.
@@ -526,6 +551,28 @@ foreach ($method in @("GetPlayerMins", "GetPlayerMaxs", "GetPlayerViewOffset")) 
 Set-Content -LiteralPath $GameMovementHeader -Value $movementText -Encoding utf8NoBOM
 
 # A missing CEntity sound-emission origin must return a Vector, not integer NULL.
+# CEntity's fake CBaseEntity wrapper is intentionally data-free. The old
+# basetoggle header only needs these non-virtual KeyValue fallbacks to parse;
+# they do not change the engine-facing wrapper's size or vtable.
+$CEntityHeader = Join-Path $NpcRoot "CEntity\CEntity.h"
+$cEntityHeaderText = Get-Content -LiteralPath $CEntityHeader -Raw
+$fakeBaseStart = $cEntityHeaderText.IndexOf("class CBaseEntity : public IServerEntity")
+if ($fakeBaseStart -lt 0) {
+    throw "Could not locate the fake CBaseEntity wrapper declaration."
+}
+$fakeBasePublic = $cEntityHeaderText.IndexOf("public:", $fakeBaseStart)
+if ($fakeBasePublic -lt 0) {
+    throw "Could not locate the public section of the fake CBaseEntity wrapper."
+}
+$keyValueStubs = @'
+    bool KeyValue(const char *, const char *) { return false; }
+    bool KeyValue(const char *, Vector) { return false; }
+    bool KeyValue(const char *, float) { return false; }
+'@
+$keyValueInsertAt = $fakeBasePublic + "public:".Length
+$cEntityHeaderText = $cEntityHeaderText.Insert($keyValueInsertAt, [Environment]::NewLine + $keyValueStubs)
+Set-Content -LiteralPath $CEntityHeader -Value $cEntityHeaderText -Encoding utf8NoBOM
+
 $EntitySource = Join-Path $NpcRoot "CEntity\CEntity.cpp"
 $entityText = Get-Content -LiteralPath $EntitySource -Raw
 $oldVectorNull = "RETURN_META_VALUE(MRES_IGNORED, NULL);"
