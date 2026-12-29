@@ -95,7 +95,7 @@ $cmake = $cmake.Replace("cmake_minimum_required(VERSION 3.30)", "cmake_minimum_r
 $cmake = $cmake.Replace("project(npcs-in-css)", "project(npcs-in-css LANGUAGES CXX)")
 $cmake = [regex]::Replace($cmake, '(?m)^set\(CMAKE_C_COMPILER.*\r?\n', '')
 $cmake = [regex]::Replace($cmake, '(?m)^set\(CMAKE_CXX_COMPILER.*\r?\n', '')
-$cmake = [regex]::Replace($cmake, '(?m)^\s*asm/asm\.c\s*\r?\n', '')
+$cmake = [regex]::Replace($cmake, '(?m)^\s*asm/asm\.c,?\s*\r?\n', '')
 $modernDetourSourcePath = (Join-Path $SourceModRoot "public\CDetour\detours.cpp").Replace('\','/')
 $cmake = $cmake.Replace("CDetour/detours.cpp", $modernDetourSourcePath)
 
@@ -287,30 +287,19 @@ Set-Content -LiteralPath $SignFuncFile -Value $sign -Encoding utf8NoBOM
 # unsigned-int key truncates pointers and would collide on Win64.
 $CustomManagerFile = Join-Path $NpcRoot "SM\CustomNpcManager.cpp"
 $manager = Get-Content -LiteralPath $CustomManagerFile -Raw
-$oldManagerA = @'
-	char v[20];
-	_snprintf(v, sizeof(v), "%x", (unsigned int) the_sp);
-'@
-$newManagerA = @'
-	char v[2 * sizeof(void *) + 3];
-	_snprintf(v, sizeof(v), "%p", static_cast<void *>(the_sp));
-'@
-$oldManagerB = @'
-	char v[20];
-	_snprintf(v, sizeof(v), "%x", (unsigned int) npc->sp_runtime);
-'@
-$newManagerB = @'
-	char v[2 * sizeof(void *) + 3];
-	_snprintf(v, sizeof(v), "%p", static_cast<void *>(npc->sp_runtime));
-'@
-if (-not $manager.Contains($oldManagerA) -or -not $manager.Contains($oldManagerB)) {
-    throw "Could not locate the two 32-bit-truncating SourcePawn runtime pointer keys."
+$manager = [regex]::Replace($manager,
+    'char v\[20\];\s*_snprintf\(v, sizeof\(v\), "%x", \(unsigned int\) the_sp\);',
+    'char v[2 * sizeof(void *) + 3];' + [Environment]::NewLine + '	_snprintf(v, sizeof(v), "%p", static_cast<void *>(the_sp));')
+$manager = [regex]::Replace($manager,
+    'char v\[20\];\s*_snprintf\(v, sizeof\(v\), "%x", \(unsigned int\) npc->sp_runtime\);',
+    'char v[2 * sizeof(void *) + 3];' + [Environment]::NewLine + '	_snprintf(v, sizeof(v), "%p", static_cast<void *>(npc->sp_runtime));')
+if ($manager -match '\(unsigned int\)\s*(the_sp|npc->sp_runtime)') {
+    throw "A 32-bit-truncating SourcePawn runtime pointer cast remains in CustomNpcManager.cpp."
 }
-$manager = $manager.Replace($oldManagerA, $newManagerA).Replace($oldManagerB, $newManagerB)
 Set-Content -LiteralPath $CustomManagerFile -Value $manager -Encoding utf8NoBOM
 
 # Sanity check: no IA-32 detour engine or Linux-only build flags should remain.
-if ($cmake -match 'asm/asm\.c|CDetour/detours\.cpp|\-m32|\-msse|\-Wl,|error\(fixme\)') {
+if ($cmake -match 'asm/asm\.c|(?m)^\s*CDetour/detours\.cpp|\-m32|\-msse|\-Wl,|error\(fixme\)') {
     throw "Legacy 32-bit/Linux compiler or detour configuration remains in patched CMakeLists.txt."
 }
 if ($cmake -notmatch 'public/CDetour/detours\.cpp') {
