@@ -62,6 +62,7 @@ No Valve-owned model, material, sound, particle or map binaries are committed he
 - `CHANGELOG_v0.7.6-dev7.md`
 - `CHANGELOG_v0.7.6-dev9.md`
 - `CHANGELOG_v0.7.6-dev11.md`
+- `CHANGELOG_v0.7.6-dev12.md`
 
 ## Compatibility boundaries
 
