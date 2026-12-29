@@ -24,9 +24,9 @@ jobs:
       - name: Download matching SourceMod 1.13 compiler
         shell: pwsh
         run: |
-          $archive = Join-Path $env:RUNNER_TEMP 'sourcemod-1.13.0-git7481-windows.zip'
-          $root = Join-Path $env:RUNNER_TEMP 'sourcemod-7481'
-          Invoke-WebRequest -Uri 'https://sm.alliedmods.net/smdrop/1.13/sourcemod-1.13.0-git7481-windows.zip' -OutFile $archive
+          $archive = Join-Path $env:RUNNER_TEMP 'sourcemod-1.13.0-git7527-windows.zip'
+          $root = Join-Path $env:RUNNER_TEMP 'sourcemod-7527'
+          Invoke-WebRequest -Uri 'https://sm.alliedmods.net/smdrop/1.13/sourcemod-1.13.0-git7527-windows.zip' -OutFile $archive
           Expand-Archive -LiteralPath $archive -DestinationPath $root -Force
           $compiler = Join-Path $root 'addons/sourcemod/scripting/spcomp.exe'
           $include = Join-Path $root 'addons/sourcemod/scripting/include'
@@ -45,7 +45,7 @@ jobs:
           & $env:SPCOMP $source "-i$env:SM_INCLUDE" "-o$output"
           if ($LASTEXITCODE -ne 0) { throw "SourcePawn compilation failed with exit code $LASTEXITCODE" }
           if (-not (Test-Path $output)) { throw "Compiler reported success but no output was created: $output" }
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### SourcePawn compile passed (SourceMod 1.13.0-git7481)"
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### SourcePawn compile passed (SourceMod 1.13.0-git7527)"
 
       - name: Upload compiled plugin
         uses: actions/upload-artifact@v6
