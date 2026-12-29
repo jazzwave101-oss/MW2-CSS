@@ -414,10 +414,10 @@ if (-not $propVehicle.Contains('CBaseHandle myRef((unsigned long)pData);') -or
 $propVehicle = $propVehicle.Replace('#include "CPropVehicle.h"', '#include "CPropVehicle.h"' + [Environment]::NewLine + '#include <cstdint>')
 $propVehicle = $propVehicle.Replace(
     'CBaseHandle myRef((unsigned long)pData);',
-    'CBaseHandle myRef(static_cast<unsigned int>(reinterpret_cast<std::uintptr_t>(pData)));')
+    'CBaseHandle myRef(static_cast<int>(static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(pData))));')
 $propVehicle = $propVehicle.Replace(
     'timersys->CreateTimer(&sFixTimer, 1.0f, (void*) myRef, TIMER_FLAG_NO_MAPCHANGE);',
-    'timersys->CreateTimer(&sFixTimer, 1.0f, reinterpret_cast<void *>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(myRef))), TIMER_FLAG_NO_MAPCHANGE);')
+    'timersys->CreateTimer(&sFixTimer, 1.0f, reinterpret_cast<void *>(static_cast<std::intptr_t>(myRef.ToInt())), TIMER_FLAG_NO_MAPCHANGE);')
 Set-Content -LiteralPath $PropVehicleFile -Value $propVehicle -Encoding utf8NoBOM
 
 # Correct the upstream Windows vtable protection range. Its old length
