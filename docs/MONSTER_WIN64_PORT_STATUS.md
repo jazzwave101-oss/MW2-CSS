@@ -104,6 +104,20 @@ Once x64 gamedata and layout checks are validated, remove the intentional `SDK_O
 4. NPC think/AI scheduling, navigation and damage.
 5. Team relationships and Doctrines reinforcement call-ins.
 
+## Latest compile artifact
+
+The first fully successful Windows x64 CI build is run #38, commit `cb6030369bd0fb12f627d462f8982b49f4a2a9f0`:
+
+- Native build step: passed.
+- PE architecture verification: passed (`PE32+`, AMD64 `0x8664`).
+- Artifact upload: passed.
+- Artifact name: `monster-ext-win64-compile-only`; artifact ID `18149522982`.
+- DLL size: 5,678,592 bytes.
+- DLL SHA-256: `39697d4db5f1a942d17c54027afebe1a0f56c7c41e68de7110bc53d87e6add4a`.
+- Archive SHA-256: `aeb1ff648a9305eefc784bec1ab7e422bbea6473fec148c7882871a49b854438`.
+
+The artifact was downloaded and its embedded DLL independently checked for the PE signature and AMD64 machine type. It remains compile-only; `SDK_OnLoad` intentionally returns false on Windows x64 until the gamedata is rebuilt and validated. This success is not a runtime or NPC-spawn test.
+
 ## Current status
 
-This branch remains an experimental port/build track, not a working replacement for the Linux extension yet. The C++ compile now passes the earlier response-system, zombie vehicle-branch, and `atanf` issues. A later CI pass reached link and exposed a mismatch between the SDK's `/MT` libraries and the extension's `/MD` objects, plus four optional vehicle sound/data-map references pulled in by the SDK physics library. The branch now selects the matching static Release CRT and injects inert link-only definitions into the already-compatible `CEntity/physics.cpp` translation unit; it no longer compiles a standalone SDK-header stub file. Runs #36–#38 are testing successive steps in that fix chain; none has yet produced a verified AMD64 DLL artifact. The x64 `server.dll` has been fingerprinted and RTTI/vftables inspected. Next milestones are a clean AMD64 build, then x64 signature and data-member-offset recovery. The matching PDB was not supplied.
+The branch is still an experimental port track, not a working replacement for the Linux extension. Run #38 now produces a verified AMD64 compile-only DLL; its PE check and artifact upload passed. The x64 server binary has been fingerprinted and RTTI/vftables inspected. Next milestones are x64 signature and data-member-offset recovery, then runtime load and NPC spawn/AI tests. The matching PDB was not supplied.
