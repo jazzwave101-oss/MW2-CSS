@@ -62,7 +62,7 @@ materials/models/buildables/teleporter/tp_sheet_blue.vmt
 materials/models/buildables/teleporter/tp_sheet_red.vmt
 materials/models/buildables/toolbox/toolbox_blue.vmt
 materials/models/buildables/toolbox/toolbox_red.vmt
-materials/Models/buildables/dispenser/dispenser_upgrades_animated.vtf
+materials/models/buildables/dispenser/dispenser_upgrades_animated.vtf
 materials/models/buildables/dispenser/disp_blueprint_build.vtf
 materials/models/buildables/dispenser/disp_blueprint_model.vtf
 materials/models/buildables/dispenser/dispenser.vtf
@@ -135,3 +135,23 @@ materials/models/buildables/toolbox/toolbox_red.vtf
 materials/models/effects/flat_normal.vtf
 materials/models/lightwarps/weapon_lightwarp.vtf
 materials/models/player/pyro/pyro_lightwarp.vtf
+
+
+; Optional Half-Life 2 models used by v0.7.6-dev7. These files are NOT included
+; in the TF2 buildables ZIP: install matching files on server and clients first.
+models/combine_dropship.mdl
+models/combine_dropship.vvd
+models/combine_dropship.dx90.vtx
+models/combine_soldier.mdl
+models/combine_soldier.vvd
+models/combine_soldier.dx90.vtx
+models/combine_soldier_prisonguard.mdl
+models/combine_soldier_prisonguard.vvd
+models/combine_soldier_prisonguard.dx90.vtx
+models/props_c17/oildrum001_explosive.mdl
+models/props_c17/oildrum001_explosive.vvd
+models/props_c17/oildrum001_explosive.dx90.vtx
+
+; Optional Half-Life 2 Combine Gunship engine loop used by Alien Invasion Dropship.
+; Copy this loose file to cstrike/sound/npc/combine_gunship/ on server and clients.
+sound/npc/combine_gunship/gunship_engine_loop3.wav

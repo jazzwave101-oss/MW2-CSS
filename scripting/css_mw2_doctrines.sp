@@ -12,7 +12,7 @@
  *   - Team-restricted role and doctrine selection.
  *   - Conventional killstreak progression (3 / 5 / 7 / 10 kills by default).
  *   - Support War Credit progression (free / 3 / 6 / 10 credits).
- *   - Per-role stock and per-life killstreak tracking.
+ *   - Per-role reward stock and killstreak progression retained across lives.
  *   - Bombsite target menus on de_ maps when func_bomb_target entities exist.
  *   - Crosshair-to-ground targeting on hostage maps and as a general fallback.
  *   - Native CS:S stat modifier backend (no TF2Attributes dependency).
@@ -51,7 +51,7 @@
  *
  * v0.4.0 replaces generic slot-4 bot rewards with skin-matched squads, adds a
  *     frontal GIGN flash prop/damage filter, and adds optional true HL2 NPC call-ins.
- *     npc_antlionguard and npc_zombie require the Linux-only NPCs-in-CS:S extension.
+ *     npc_antlionguard and npc_zombie require the optional Monster native extension, matching server-architecture gamedata and NPC assets.
  * v0.5.0 carries kill progress/reward stocks/War Credits across round transitions;
  *     adds stationary APC sentries, Emergency Recall, a persistent healing field,
  *     Stim/Overheal, incendiary zones, Hunter-Killer direct shots and a manual
@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.4-dev1"
+#define PLUGIN_VERSION "0.7.6-dev9"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -113,6 +113,10 @@
 #define MW2_MAX_ASSET_ENTS 2049
 #define APC_MOVE_INTERVAL 0.15
 #define AIR_ASSET_INTERVAL 0.05
+
+#define SENTRY_ANIM_IDLE 0
+#define SENTRY_BASIC_INTERVAL 0.10
+#define SENTRY_BASIC_SWEEP 65.0
 
 #define TEAM_T 2
 #define TEAM_CT 3
@@ -177,7 +181,10 @@ enum ReinforcementKind
     Reinforce_GSG9_MP5,
     Reinforce_SAS_Shotgun,
     Reinforce_EliteCrew_M249,
-    Reinforce_Arctic_AWP
+    Reinforce_Arctic_AWP,
+    Reinforce_GIGN_Shield,
+    Reinforce_Combine_SMG,
+    Reinforce_Combine_Shotgun
 };
 
 enum ManagedHL2NPCType
@@ -194,7 +201,9 @@ enum AirAttackType
     AirAttack_HarrierRockets,
     AirAttack_BomberGrenades,
     AirAttack_IncendiaryBombs,
-    AirAttack_MixedAssault
+    AirAttack_MixedAssault,
+    AirAttack_Suppressive,
+    AirAttack_Loitering
 };
 
 ConVar g_cvEnabled;
@@ -215,6 +224,7 @@ ConVar g_cvReinforcementReserveSlots;
 ConVar g_cvReinforcementDifficulty;
 ConVar g_cvReinforcementLiveSpawn;
 ConVar g_cvBotSupportChance;
+ConVar g_cvGIGNShieldWeapon;
 ConVar g_cvHL2NPCEnabled;
 ConVar g_cvHL2NPCMaxActive;
 ConVar g_cvHL2NPCLifetime;
@@ -225,9 +235,18 @@ ConVar g_cvBotQuota;
 ConVar g_cvSkinAutoAssign;
 ConVar g_cvSkinRoleMap[8];
 ConVar g_cvAPCModel;
+ConVar g_cvAPCModelScale;
+ConVar g_cvAPCJumpHeight;
+ConVar g_cvAPCJumpDistance;
+ConVar g_cvAPCJumpDuration;
 ConVar g_cvSentryModel;
+ConVar g_cvTurretModel;
 ConVar g_cvChopperModel;
 ConVar g_cvGunshipModel;
+ConVar g_cvDropshipModel;
+ConVar g_cvBarrelModel;
+ConVar g_cvCombineSMGModel;
+ConVar g_cvCombineShotgunModel;
 ConVar g_cvRocketModel;
 ConVar g_cvGrenadeModel;
 ConVar g_cvAPCHealth;
@@ -260,10 +279,16 @@ ConVar g_cvDispenserAmmoInterval;
 ConVar g_cvDispenserLifetime;
 ConVar g_cvDispenserCooldown;
 ConVar g_cvEngineerTeamAmmoCooldown;
+ConVar g_cvDisableEngineAutobalance;
+ConVar g_cvNativeAutoBalance;
+ConVar g_cvNativeLimitTeams;
+bool g_bNativeBalanceCaptured;
+int g_iOriginalAutoBalance;
+int g_iOriginalLimitTeams;
 
 int g_iRole[MAXPLAYERS + 1];
 int g_iDoctrine[MAXPLAYERS + 1];
-float g_fKillProgress[MAXPLAYERS + 1]; // fractional kill progress; every death halves the current value
+float g_fKillProgress[MAXPLAYERS + 1]; // fractional Conventional progress; preserved across deaths
 int g_iRewardStock[MAXPLAYERS + 1][ROLE_COUNT][REWARD_SLOTS];
 int g_iWarCredits[MAXPLAYERS + 1][ROLE_COUNT];
 int g_iHERemaining[MAXPLAYERS + 1];
@@ -276,6 +301,7 @@ float g_fLastHeavyShot[MAXPLAYERS + 1];
 float g_fLastHeavyBlast[MAXPLAYERS + 1];
 float g_fSupportCooldown[MAXPLAYERS + 1];
 float g_fDamageBoostUntil[MAXPLAYERS + 1];
+bool g_bHeavyArmorCacheActive[MAXPLAYERS + 1];
 float g_fWarMachineNextShot[MAXPLAYERS + 1];
 float g_fNextDispenserDeploy[MAXPLAYERS + 1];
 float g_fNextEngineerTeamAmmo[MAXPLAYERS + 1];
@@ -283,13 +309,26 @@ float g_fSpeedBuffUntil[MAXPLAYERS + 1];
 float g_fNextMedicAura[MAXPLAYERS + 1];
 float g_fVSATActiveUntil[4];
 float g_fVSATSpottedUntil[4][MAXPLAYERS + 1];
+float g_fNextVSATVisualTick;
+int g_iVSATGlowSprite = -1;
 int g_iRadarSpotOffset = -1;
 bool g_bRadarManagerHooked;
 float g_fScoutRageUntil[MAXPLAYERS + 1];
+float g_fInvisibilityUntil[MAXPLAYERS + 1];
+bool g_bScoutDoubleJumpUsed[MAXPLAYERS + 1];
+bool g_bScoutJumpHeld[MAXPLAYERS + 1];
+bool g_bTacticalC4ActiveThisRound;
+bool g_bTacticalC4Issued[MAXPLAYERS + 1];
 float g_vRecentTeamSpawn[4][3];
 bool g_bRecentTeamSpawnValid[4];
 char g_sLastWeapon[MAXPLAYERS + 1][32];
 bool g_bRoundEnding;
+float g_fRoundStartTime;
+float g_fRoundStartGameTime;
+ConVar g_cvNativeBuyTime;
+bool g_bAgentHintShown[MAXPLAYERS + 1];
+bool g_bPendingAgentModel[MAXPLAYERS + 1];
+char g_sPendingAgentModel[MAXPLAYERS + 1][PLATFORM_MAX_PATH];
 
 int g_iBombSiteCount;
 float g_vBombSite[BOMBSITE_COUNT][3];
@@ -297,20 +336,31 @@ char g_sBombSiteName[BOMBSITE_COUNT][32];
 bool g_bHostageMap;
 bool g_bBombSiteValid[BOMBSITE_COUNT];
 int g_iExplosionSprite = -1;
+int g_iSmokeSprite = -1;
 int g_iAPCTracerSprite = -1;
 int g_iAPCModelIndex = 0;
 int g_iSentryModelIndex = 0;
+int g_iTurretModelIndex = 0;
 int g_iDispenserModelIndex = 0;
 int g_iChopperModelIndex = 0;
 bool g_bTF2SentryModelActive;
 int g_iGunshipModelIndex = 0;
+int g_iDropshipModelIndex = 0;
+int g_iBarrelModelIndex = 0;
+int g_iCombineSMGModelIndex = 0;
+int g_iCombineShotgunModelIndex = 0;
 int g_iRocketModelIndex = 0;
 int g_iGrenadeModelIndex = 0;
 char g_sAPCModel[PLATFORM_MAX_PATH];
 char g_sSentryModel[PLATFORM_MAX_PATH];
+char g_sTurretModel[PLATFORM_MAX_PATH];
 char g_sDispenserModel[PLATFORM_MAX_PATH];
 char g_sChopperModel[PLATFORM_MAX_PATH];
 char g_sGunshipModel[PLATFORM_MAX_PATH];
+char g_sDropshipModel[PLATFORM_MAX_PATH];
+char g_sBarrelModel[PLATFORM_MAX_PATH];
+char g_sCombineSMGModel[PLATFORM_MAX_PATH];
+char g_sCombineShotgunModel[PLATFORM_MAX_PATH];
 char g_sRocketModel[PLATFORM_MAX_PATH];
 char g_sGrenadeModel[PLATFORM_MAX_PATH];
 
@@ -331,6 +381,14 @@ float g_fManagedAssetRadius[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetAttackInterval[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAssetAttackStarted[MW2_MAX_ASSET_ENTS];
 bool g_bManagedAssetIncendiary[MW2_MAX_ASSET_ENTS];
+bool g_bManagedAPCDropping[MW2_MAX_ASSET_ENTS];
+bool g_bManagedAPCJumping[MW2_MAX_ASSET_ENTS];
+float g_fManagedAPCJumpStartTime[MW2_MAX_ASSET_ENTS];
+float g_fManagedAPCJumpHeight[MW2_MAX_ASSET_ENTS];
+float g_vManagedAPCJumpStart[MW2_MAX_ASSET_ENTS][3];
+float g_vManagedAPCJumpEnd[MW2_MAX_ASSET_ENTS][3];
+float g_vManagedAPCJumpAngles[MW2_MAX_ASSET_ENTS][3];
+float g_vManagedAPCLanding[MW2_MAX_ASSET_ENTS][3];
 float g_vManagedAssetTarget[MW2_MAX_ASSET_ENTS][3];
 float g_vManagedAssetHomeTarget[MW2_MAX_ASSET_ENTS][3];
 float g_vManagedAssetVelocity[MW2_MAX_ASSET_ENTS][3];
@@ -345,8 +403,18 @@ float g_fManagedAssetSentryYaw[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetSentryPitch[MW2_MAX_ASSET_ENTS];
 int g_iManagedAssetSentrySweepDirection[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetSentryNextService[MW2_MAX_ASSET_ENTS];
+int g_iManagedAssetSentryTarget[MW2_MAX_ASSET_ENTS];
+bool g_bManagedAssetTF2SentryVisual[MW2_MAX_ASSET_ENTS];
+bool g_bManagedAssetAnimationWarned[MW2_MAX_ASSET_ENTS];
+int g_iManagedAssetSentryAnimation[MW2_MAX_ASSET_ENTS];
+bool g_bManagedAssetSentryRocketPayload[MW2_MAX_ASSET_ENTS];
 Handle g_hManagedAssetTimer;
 bool g_bPendingSupportAPCTarget[MAXPLAYERS + 1];
+int g_iPendingSupportAction[MAXPLAYERS + 1];
+float g_vPendingReinforcementDropPoint[3];
+bool g_bPendingReinforcementAirDrop;
+bool g_bManagedBotAirDropping[MAXPLAYERS + 1];
+float g_vManagedBotDropPoint[MAXPLAYERS + 1][3];
 
 // Persistent ground zones created by Medical Field and incendiary abilities.
 bool g_bManagedZoneActive[MAX_ACTIVE_ZONES];
@@ -436,8 +504,8 @@ public void OnPluginStart()
     g_cvTargetRange = CreateConVar("sm_cssmw2_target_range", "2200.0", "Maximum crosshair deployment distance on non-bomb maps.", FCVAR_NONE, true, 128.0, true, MAX_STRIKE_RANGE);
     g_cvScoutSpeed = CreateConVar("sm_cssmw2_scout_speed", "1.30", "SMG Scout movement multiplier while holding an SMG.", FCVAR_NONE, true, 1.0, true, 1.6);
     g_cvLoadoutDelay = CreateConVar("sm_cssmw2_loadout_delay", "1.00", "Seconds to wait after player_spawn before role and doctrine state are applied.", FCVAR_NONE, true, 0.1, true, 3.0);
-    g_cvHeavyBlastRadius = CreateConVar("sm_cssmw2_heavy_blast_radius", "112.0", "Fat Scout explosive shotgun blast radius.", FCVAR_NONE, true, 16.0, true, 500.0);
-    g_cvHeavyBlastDamage = CreateConVar("sm_cssmw2_heavy_blast_damage", "22.0", "Fat Scout explosive shotgun splash damage.", FCVAR_NONE, true, 1.0, true, 150.0);
+    g_cvHeavyBlastRadius = CreateConVar("sm_cssmw2_heavy_blast_radius", "150.0", "Guerilla Support explosive-shell blast radius.", FCVAR_NONE, true, 16.0, true, 500.0);
+    g_cvHeavyBlastDamage = CreateConVar("sm_cssmw2_heavy_blast_damage", "36.0", "Guerilla Support explosive-shell splash damage.", FCVAR_NONE, true, 1.0, true, 150.0);
     g_cvTrolldierGrenades = CreateConVar("sm_cssmw2_trolldier_he_grenades", "4", "HE grenades granted per Trolldier life.", FCVAR_NONE, true, 1.0, true, 8.0);
     g_cvReinforcementsEnabled = CreateConVar("sm_cssmw2_reinforcements_enabled", "1", "Enable native CS:S bot reinforcement call-ins.", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvReinforcementMaxActive = CreateConVar("sm_cssmw2_reinforcement_max_active", "6", "Maximum simultaneously managed reinforcement bots across both teams.", FCVAR_NONE, true, 1.0, true, 16.0);
@@ -446,30 +514,40 @@ public void OnPluginStart()
     g_cvReinforcementDifficulty = CreateConVar("sm_cssmw2_reinforcement_difficulty", "2", "CS:S bot skill: 0 easy, 1 normal, 2 hard, 3 expert.", FCVAR_NONE, true, 0.0, true, 3.0);
     g_cvReinforcementLiveSpawn = CreateConVar("sm_cssmw2_reinforcement_live_spawn", "1", "Force newly called reinforcement bots to spawn immediately during an active round.", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvBotSupportChance = CreateConVar("sm_cssmw2_bot_support_chance", "50", "Percent chance that each MW2 reinforcement bot selects Support doctrine instead of Conventional.", FCVAR_NONE, true, 0.0, true, 100.0);
-    g_cvHL2NPCEnabled = CreateConVar("sm_cssmw2_hl2npc_enabled", "0", "Enable real HL2 NPC reinforcements only after a compatible NPCs-in-CS:S extension is installed (Linux only).", FCVAR_NONE, true, 0.0, true, 1.0);
+    g_cvGIGNShieldWeapon = CreateConVar("sm_cssmw2_gign_shield_weapon", "weapon_elite", "Weapon entity classname supplied to GIGN reinforcements by the external shield mod; change to that mod's exact class if different.");
+    g_cvHL2NPCEnabled = CreateConVar("sm_cssmw2_hl2npc_enabled", "0", "Enable real HL2 NPC reinforcements only after the Monster extension, matching CS:S architecture gamedata, Monster Core and required NPC assets are installed and verified.", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvHL2NPCMaxActive = CreateConVar("sm_cssmw2_hl2npc_max_active", "24", "Maximum simultaneously managed HL2 NPCs (15 zombies + one Antlion Guard by default).", FCVAR_NONE, true, 1.0, true, 64.0);
     g_cvHL2NPCLifetime = CreateConVar("sm_cssmw2_hl2npc_lifetime", "180.0", "HL2 NPC lifetime in seconds; 0 means no timed expiry. NPCs persist across round transitions.", FCVAR_NONE, true, 0.0, true, 900.0);
     g_cvHL2NPCZombieHealth = CreateConVar("sm_cssmw2_hl2npc_zombie_health", "300", "Classic HL2 zombie health; 300 = six times the standard 50 HP.", FCVAR_NONE, true, 50.0, true, 2000.0);
-    g_cvHL2NPCAntlionHealth = CreateConVar("sm_cssmw2_hl2npc_antlionguard_health", "300", "Antlion Guard health (HL2 default is 500).", FCVAR_NONE, true, 100.0, true, 5000.0);
+    g_cvHL2NPCAntlionHealth = CreateConVar("sm_cssmw2_hl2npc_antlionguard_health", "1000", "Phoenix Antlion Guard health; requires a compatible Monster extension and its NPC assets.", FCVAR_NONE, true, 100.0, true, 5000.0);
     g_cvSkinAutoAssign = CreateConVar("sm_cssmw2_skin_auto_assign", "1", "Assign doctrine roles from the player's selected CS:S player model.", FCVAR_NONE, true, 0.0, true, 1.0);
-    g_cvSkinRoleMap[0] = CreateConVar("sm_cssmw2_skin_ct_gign_role", "1", "Role for CT GIGN skin: 1 Soldier, 2 Pyro, 3 Sniper, 4 Medic.", FCVAR_NONE, true, 1.0, true, 4.0);
-    g_cvSkinRoleMap[1] = CreateConVar("sm_cssmw2_skin_ct_gsg9_role", "2", "Role for CT GSG9 skin: 1 Soldier, 2 Pyro, 3 Sniper, 4 Medic.", FCVAR_NONE, true, 1.0, true, 4.0);
-    g_cvSkinRoleMap[2] = CreateConVar("sm_cssmw2_skin_ct_sas_role", "3", "Role for CT SAS skin: 1 Soldier, 2 Pyro, 3 Sniper, 4 Medic.", FCVAR_NONE, true, 1.0, true, 4.0);
-    g_cvSkinRoleMap[3] = CreateConVar("sm_cssmw2_skin_ct_urban_role", "4", "Role for CT Urban skin: 1 Soldier, 2 Pyro, 3 Sniper, 4 Medic.", FCVAR_NONE, true, 1.0, true, 4.0);
+    g_cvSkinRoleMap[0] = CreateConVar("sm_cssmw2_skin_ct_gign_role", "4", "Role for CT GIGN skin: 1 SEAL, 2 Pyro, 3 SAS, 4 GIGN.", FCVAR_NONE, true, 1.0, true, 4.0);
+    g_cvSkinRoleMap[1] = CreateConVar("sm_cssmw2_skin_ct_gsg9_role", "2", "Role for CT GSG9/Pyro skin: 1 SEAL, 2 Pyro, 3 SAS, 4 GIGN.", FCVAR_NONE, true, 1.0, true, 4.0);
+    g_cvSkinRoleMap[2] = CreateConVar("sm_cssmw2_skin_ct_sas_role", "3", "Role for CT SAS skin: 1 SEAL, 2 Pyro, 3 SAS, 4 GIGN.", FCVAR_NONE, true, 1.0, true, 4.0);
+    g_cvSkinRoleMap[3] = CreateConVar("sm_cssmw2_skin_ct_urban_role", "1", "Role for CT Urban/SEAL skin: 1 SEAL, 2 Pyro, 3 SAS, 4 GIGN.", FCVAR_NONE, true, 1.0, true, 4.0);
     g_cvSkinRoleMap[4] = CreateConVar("sm_cssmw2_skin_t_arctic_role", "5", "Role for T Arctic skin: 5 Heavy, 6 Demoman, 7 Engineer, 8 Scout.", FCVAR_NONE, true, 5.0, true, 8.0);
     g_cvSkinRoleMap[5] = CreateConVar("sm_cssmw2_skin_t_guerilla_role", "6", "Role for T Guerilla skin: 5 Heavy, 6 Demoman, 7 Engineer, 8 Scout.", FCVAR_NONE, true, 5.0, true, 8.0);
     g_cvSkinRoleMap[6] = CreateConVar("sm_cssmw2_skin_t_leet_role", "7", "Role for T Leet skin: 5 Heavy, 6 Demoman, 7 Engineer, 8 Scout.", FCVAR_NONE, true, 5.0, true, 8.0);
     g_cvSkinRoleMap[7] = CreateConVar("sm_cssmw2_skin_t_phoenix_role", "8", "Role for T Phoenix skin: 5 Heavy, 6 Demoman, 7 Engineer, 8 Scout.", FCVAR_NONE, true, 5.0, true, 8.0);
-    g_cvAPCModel = CreateConVar("sm_cssmw2_model_apc", "models/props_vehicles/apc001.mdl", "APC convoy model; CS:S Compound APC model path.");
-    g_cvSentryModel = CreateConVar("sm_cssmw2_model_sentry", "models/buildables/sentry3.mdl", "TF2 Level 3 sentry model; falls back to the HL2 floor turret if local TF2 model files are unavailable.");
+    g_cvAPCModel = CreateConVar("sm_cssmw2_model_apc", "models/props/cs_militia/van.mdl", "APC convoy visual; stock CS:S Militia van model.");
+    g_cvAPCModelScale = CreateConVar("sm_cssmw2_apc_model_scale", "0.35", "APC model scale; 0.35 approximates a large Militia crate footprint.", FCVAR_NONE, true, 0.15, true, 1.0);
+    g_cvAPCJumpHeight = CreateConVar("sm_cssmw2_apc_jump_height", "84.0", "APC scripted jump arc height in units.", FCVAR_NONE, true, 24.0, true, 160.0);
+    g_cvAPCJumpDistance = CreateConVar("sm_cssmw2_apc_jump_distance", "128.0", "APC scripted jump travel distance in units.", FCVAR_NONE, true, 48.0, true, 256.0);
+    g_cvAPCJumpDuration = CreateConVar("sm_cssmw2_apc_jump_duration", "0.58", "APC jump arc duration in seconds.", FCVAR_NONE, true, 0.20, true, 1.50);
+    g_cvSentryModel = CreateConVar("sm_cssmw2_model_sentry", "models/buildables/sentry3.mdl", "TF2 Level 3 sentry model; install under cstrike/models/buildables with matching materials.");
+    g_cvTurretModel = CreateConVar("sm_cssmw2_model_turret", "models/combine_turrets/floor_turret.mdl", "Basic Engineer field turret; install the HL2 floor turret model under cstrike/models/combine_turrets.");
     g_cvChopperModel = CreateConVar("sm_cssmw2_model_chopper", "models/combine_helicopter.mdl", "HL2 Combine Helicopter model path; copy HL2 assets into cstrike/models.");
     g_cvGunshipModel = CreateConVar("sm_cssmw2_model_gunship", "models/gunship.mdl", "HL2 Combine Gunship model path; copy HL2 assets into cstrike/models.");
+    g_cvDropshipModel = CreateConVar("sm_cssmw2_model_dropship", "models/combine_dropship.mdl", "Optional HL2 Combine Dropship visual; install model and companion files in CS:S.");
+    g_cvBarrelModel = CreateConVar("sm_cssmw2_model_explosive_barrel", "models/props_c17/oildrum001_explosive.mdl", "Optional HL2 explosive barrel visual for the Guerilla Support drop.");
+    g_cvCombineSMGModel = CreateConVar("sm_cssmw2_model_combine_smg_soldier", "models/combine_soldier.mdl", "Optional HL2 Combine SMG soldier player model and companions for Alien Invasion.");
+    g_cvCombineShotgunModel = CreateConVar("sm_cssmw2_model_combine_shotgun_soldier", "models/combine_soldier_prisonguard.mdl", "Optional HL2 Combine shotgun soldier player model and companions for Alien Invasion.");
     g_cvRocketModel = CreateConVar("sm_cssmw2_model_rocket", "models/weapons/w_missile.mdl", "HL2 RPG missile world model path; may be replaced with a compatible TF2 projectile model.");
-    g_cvGrenadeModel = CreateConVar("sm_cssmw2_model_grenade", "models/weapons/w_grenade.mdl", "HL2 grenade world model path for bomber payloads.");
-    g_cvAPCHealth = CreateConVar("sm_cssmw2_apc_health", "650.0", "APC hit points; enemy bullets can destroy the APC.", FCVAR_NONE, true, 100.0, true, 3000.0);
+    g_cvGrenadeModel = CreateConVar("sm_cssmw2_model_grenade", "models/w_hegrenade.mdl", "CS:S HE grenade world model path for scripted payloads.");
+    g_cvAPCHealth = CreateConVar("sm_cssmw2_apc_health", "10000.0", "APC hit points; the convoy is a heavily armored objective.", FCVAR_NONE, true, 100.0, true, 50000.0);
     g_cvAPCSpeed = CreateConVar("sm_cssmw2_apc_speed", "260.0", "APC scripted ground movement speed in units per second.", FCVAR_NONE, true, 60.0, true, 500.0);
     g_cvAPCFireDamage = CreateConVar("sm_cssmw2_apc_bullet_damage", "8.0", "APC small-caliber turret damage per burst.", FCVAR_NONE, true, 1.0, true, 40.0);
-    g_cvAPCRange = CreateConVar("sm_cssmw2_apc_range", "1250.0", "APC turret acquisition range.", FCVAR_NONE, true, 200.0, true, 3000.0);
+    g_cvAPCRange = CreateConVar("sm_cssmw2_apc_range", "3000.0", "APC turret acquisition and target pursuit range.", FCVAR_NONE, true, 200.0, true, 3000.0);
     g_cvAPCLifetime = CreateConVar("sm_cssmw2_apc_lifetime", "65.0", "APC deployment lifetime after spawn.", FCVAR_NONE, true, 10.0, true, 240.0);
     g_cvAircraftHealth = CreateConVar("sm_cssmw2_aircraft_health", "300.0", "Combine aircraft hit points; bullets can shoot them down.", FCVAR_NONE, true, 50.0, true, 2000.0);
     g_cvAircraftAltitude = CreateConVar("sm_cssmw2_aircraft_altitude", "720.0", "Scripted aircraft altitude above target ground position.", FCVAR_NONE, true, 250.0, true, 1600.0);
@@ -496,6 +574,10 @@ public void OnPluginStart()
     g_cvDispenserLifetime = CreateConVar("sm_cssmw2_dispenser_lifetime", "180.0", "Lifetime of a deployed Engineer dispenser.", FCVAR_NONE, true, 15.0, true, 900.0);
     g_cvDispenserCooldown = CreateConVar("sm_cssmw2_dispenser_cooldown", "45.0", "Seconds between Engineer dispenser deployments.", FCVAR_NONE, true, 1.0, true, 300.0);
     g_cvEngineerTeamAmmoCooldown = CreateConVar("sm_cssmw2_engineer_team_ammo_cooldown", "60.0", "Cooldown between free whole-team ammo resupplies by an Engineer.", FCVAR_NONE, true, 5.0, true, 600.0);
+    g_cvDisableEngineAutobalance = CreateConVar("sm_cssmw2_disable_engine_autobalance", "1", "Disable mp_autoteambalance and mp_limitteams to preserve MW2 reinforcement teams.", FCVAR_NONE, true, 0.0, true, 1.0);
+    g_cvNativeBuyTime = FindConVar("mp_buytime");
+    g_cvNativeAutoBalance = FindConVar("mp_autoteambalance");
+    g_cvNativeLimitTeams = FindConVar("mp_limitteams");
     g_cvBotQuotaMode = FindConVar("bot_quota_mode");
     g_cvBotQuota = FindConVar("bot_quota");
     g_iRadarSpotOffset = FindSendPropOffs("CCSPlayerResource", "m_bPlayerSpotted");
@@ -513,6 +595,11 @@ public void OnPluginStart()
     RegConsoleCmd("sm_mw2help", Cmd_Help, "Alias for sm_kshelp.");
     RegConsoleCmd("sm_mw2_botdiag", Cmd_ReinforcementDiagnostics, "Show CS:S native bot reinforcement status.");
     RegConsoleCmd("sm_mw2_npcdiag", Cmd_HL2NPCDiagnostics, "Show optional HL2 NPC extension and managed NPC status.");
+    RegConsoleCmd("sm_mw2_assetdiag", Cmd_AssetDiagnostics, "Show local model availability and precache status.");
+    RegConsoleCmd("sm_mw2_sentrydiag", Cmd_SentryDiagnostics, "Show active sentry/turret targeting and animation state.");
+    AddCommandListener(Command_JoinClass, "joinclass");
+    AddCommandListener(Command_BlockBuytimeSuicide, "kill");
+    AddCommandListener(Command_BlockBuytimeSuicide, "explode");
 
     RegConsoleCmd("say", Cmd_Say);
     RegConsoleCmd("say_team", Cmd_Say);
@@ -527,6 +614,7 @@ public void OnPluginStart()
     HookEvent("round_start", Event_RoundStart, EventHookMode_Post);
 
     CreateTimer(0.25, Timer_SupportEffects, _, TIMER_REPEAT);
+    CreateTimer(0.20, Timer_VSATVisuals, _, TIMER_REPEAT);
     g_hReinforcementManagerTimer = CreateTimer(0.25, Timer_ReinforcementManager, _, TIMER_REPEAT);
     g_hManagedAssetTimer = CreateTimer(AIR_ASSET_INTERVAL, Timer_ManagedAssets, _, TIMER_REPEAT);
     g_hManagedZoneTimer = CreateTimer(1.0, Timer_ManagedZones, _, TIMER_REPEAT);
@@ -539,14 +627,43 @@ public void OnPluginStart()
         if (IsClientInGame(client))
         {
             SDKHook(client, SDKHook_OnTakeDamage, OnTakeDamage);
+            SDKHook(client, SDKHook_TraceAttack, OnTraceAttack);
         }
     }
 
-    PrintToServer("[CSS-MW2] CS:S MW2 Doctrines %s loaded. Real HL2 antlion/zombie call-ins require the Linux NPCs-in-CS:S extension; use sm_mw2_npcdiag to test class registration.", PLUGIN_VERSION);
+    PrintToServer("[CSS-MW2] CS:S MW2 Doctrines %s loaded. Real HL2 NPC call-ins use the engine entity factory and require a runtime-compatible Monster extension, matching CS:S architecture gamedata, Monster Core and NPC assets; use sm_mw2_npcdiag to test class registration.", PLUGIN_VERSION);
+}
+
+public void OnConfigsExecuted()
+{
+    if (g_cvDisableEngineAutobalance == null || !g_cvDisableEngineAutobalance.BoolValue)
+        return;
+    if (g_cvNativeAutoBalance == null) g_cvNativeAutoBalance = FindConVar("mp_autoteambalance");
+    if (g_cvNativeLimitTeams == null) g_cvNativeLimitTeams = FindConVar("mp_limitteams");
+    if (!g_bNativeBalanceCaptured)
+    {
+        g_iOriginalAutoBalance = (g_cvNativeAutoBalance != null) ? g_cvNativeAutoBalance.IntValue : 1;
+        g_iOriginalLimitTeams = (g_cvNativeLimitTeams != null) ? g_cvNativeLimitTeams.IntValue : 2;
+        g_bNativeBalanceCaptured = true;
+    }
+    if (g_cvNativeAutoBalance != null) g_cvNativeAutoBalance.SetInt(0);
+    if (g_cvNativeLimitTeams != null) g_cvNativeLimitTeams.SetInt(0);
+    LogMessage("[CSS-MW2] Disabled native CS:S team autobalance and team-size limits for reinforcement stability.");
 }
 
 public void OnMapStart()
 {
+    g_fRoundStartTime = GetGameTime();
+    g_fRoundStartGameTime = GetGameTime();
+    PrecacheSound("ambient/overhead/hel1.wav", true);
+    PrecacheSound("ambient/overhead/hel2.wav", true);
+    PrecacheSound("ambient/overhead/plane1.wav", true);
+    PrecacheSound("ambient/overhead/plane2.wav", true);
+    PrecacheSound("ambient/overhead/plane3.wav", true);
+    if (FileExists("sound/npc/combine_gunship/gunship_engine_loop3.wav", true))
+        PrecacheSound("npc/combine_gunship/gunship_engine_loop3.wav", true);
+    PrecacheSound("weapons/m249/m249-1.wav", true);
+    PrecacheSound("weapons/hegrenade/explode5.wav", true);
     for (int team = 0; team < 4; team++)
     {
         g_fVSATActiveUntil[team] = 0.0;
@@ -562,17 +679,21 @@ public void OnMapStart()
     g_iBombSiteCount = 0;
     g_bHostageMap = false;
     g_iExplosionSprite = PrecacheModel("sprites/zerogxplode.spr", true);
+    g_iSmokeSprite = PrecacheModel("sprites/steam1.vmt", true);
     g_iAPCTracerSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
+    g_iVSATGlowSprite = PrecacheModel("sprites/glow01.vmt", true);
     PrecacheMW2Models();
     LoadModelMaterialDownloadManifest();
     CreateTimer(0.25, Timer_ScanMapTargets, _, TIMER_FLAG_NO_MAPCHANGE);
+    // VSAT is now delivered as team-only, first-person glow markers rather than radar spotting.
     g_bRadarManagerHooked = false;
-    if (g_iRadarSpotOffset >= 0)
-        CreateTimer(0.25, Timer_HookRadarManager, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+    g_fNextVSATVisualTick = 0.0;
 }
 
 public void OnMapEnd()
 {
+    g_fRoundStartTime = 0.0;
+    g_fRoundStartGameTime = 0.0;
     for (int zone = 0; zone < MAX_ACTIVE_ZONES; zone++) g_bManagedZoneActive[zone] = false;
     for (int entity = MaxClients + 1; entity < MW2_MAX_ASSET_ENTS; entity++)
     {
@@ -594,14 +715,17 @@ public void OnMapEnd()
 public void OnClientPutInServer(int client)
 {
     ResetClientState(client);
+    g_bAgentHintShown[client] = false;
     ResetManagedBotState(client);
     SDKHook(client, SDKHook_OnTakeDamage, OnTakeDamage);
+    SDKHook(client, SDKHook_TraceAttack, OnTraceAttack);
     CreateTimer(0.25, Timer_SetHL2PlayerTargetName, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void OnClientDisconnect(int client)
 {
     ResetClientState(client);
+    g_bAgentHintShown[client] = false;
     ResetManagedBotState(client);
     for (int victim = 1; victim <= MaxClients; victim++)
     {
@@ -612,6 +736,8 @@ public void OnClientDisconnect(int client)
 
 void ResetClientState(int client)
 {
+    g_bPendingAgentModel[client] = false;
+    g_sPendingAgentModel[client][0] = '\0';
     g_iRole[client] = Role_None;
     g_iDoctrine[client] = Doctrine_None;
     g_fKillProgress[client] = 0;
@@ -624,12 +750,17 @@ void ResetClientState(int client)
     g_fLastHeavyBlast[client] = 0.0;
     g_fSupportCooldown[client] = 0.0;
     g_fDamageBoostUntil[client] = 0.0;
+    g_bHeavyArmorCacheActive[client] = false;
     g_fWarMachineNextShot[client] = 0.0;
     g_fNextDispenserDeploy[client] = 0.0;
     g_fNextEngineerTeamAmmo[client] = 0.0;
     g_fSpeedBuffUntil[client] = 0.0;
     g_fNextMedicAura[client] = 0.0;
     g_fScoutRageUntil[client] = 0.0;
+    g_fInvisibilityUntil[client] = 0.0;
+    g_bScoutDoubleJumpUsed[client] = false;
+    g_bScoutJumpHeld[client] = false;
+    g_bTacticalC4Issued[client] = false;
     g_sLastWeapon[client][0] = '\0';
 
     for (int role = 0; role < ROLE_COUNT; role++)
@@ -682,10 +813,10 @@ void GetRoleName(int role, char[] buffer, int maxlen)
 {
     switch (role)
     {
-        case Role_Soldier: strcopy(buffer, maxlen, "Soldier");
+        case Role_Soldier: strcopy(buffer, maxlen, "SEAL");
         case Role_Pyro: strcopy(buffer, maxlen, "Pyro");
-        case Role_Sniper: strcopy(buffer, maxlen, "Sniper");
-        case Role_Medic: strcopy(buffer, maxlen, "Medic");
+        case Role_Sniper: strcopy(buffer, maxlen, "SAS");
+        case Role_Medic: strcopy(buffer, maxlen, "GIGN");
         case Role_Heavy: strcopy(buffer, maxlen, "Heavy");
         case Role_Demoman: strcopy(buffer, maxlen, "Demoman");
         case Role_Engineer: strcopy(buffer, maxlen, "Engineer");
@@ -708,12 +839,12 @@ void GetSupportTreeName(int role, char[] buffer, int maxlen)
 {
     switch (role)
     {
-        case Role_Soldier: strcopy(buffer, maxlen, "Trolldier");
+        case Role_Soldier: strcopy(buffer, maxlen, "SEAL Assault Support");
         case Role_Pyro: strcopy(buffer, maxlen, "Pybro");
-        case Role_Sniper: strcopy(buffer, maxlen, "Recon Spotter");
-        case Role_Medic: strcopy(buffer, maxlen, "Field Medic");
-        case Role_Heavy: strcopy(buffer, maxlen, "Fat Scout");
-        case Role_Demoman: strcopy(buffer, maxlen, "Demoknight");
+        case Role_Sniper: strcopy(buffer, maxlen, "SAS Air Support");
+        case Role_Medic: strcopy(buffer, maxlen, "GIGN Field Medic");
+        case Role_Heavy: strcopy(buffer, maxlen, "Arctic Demoknight");
+        case Role_Demoman: strcopy(buffer, maxlen, "Guerilla Fat Scout");
         case Role_Engineer: strcopy(buffer, maxlen, "Battle Engineer");
         case Role_Scout: strcopy(buffer, maxlen, "SMG Scout");
         default: strcopy(buffer, maxlen, "Support");
@@ -728,10 +859,10 @@ void GetConventionalRewardName(int role, int slot, char[] buffer, int maxlen)
         {
             switch (slot)
             {
-                case 0: strcopy(buffer, maxlen, "Combat Recon Sweep");
+                case 0: strcopy(buffer, maxlen, "Assault APC");
                 case 1: strcopy(buffer, maxlen, "Precision Airstrike");
                 case 2: strcopy(buffer, maxlen, "Attack Helicopter Run");
-                case 3: strcopy(buffer, maxlen, "GIGN Flash Team");
+                case 3: strcopy(buffer, maxlen, "SEAL M4A1 Reinforcements");
             }
         }
         case Role_Pyro:
@@ -748,9 +879,9 @@ void GetConventionalRewardName(int role, int slot, char[] buffer, int maxlen)
         {
             switch (slot)
             {
-                case 0: strcopy(buffer, maxlen, "Target Acquisition");
+                case 0: strcopy(buffer, maxlen, "Hunter-Killer Strike");
                 case 1: strcopy(buffer, maxlen, "High-Precision Strike");
-                case 2: strcopy(buffer, maxlen, "Hunter-Killer Shot");
+                case 2: strcopy(buffer, maxlen, "Level 3 Sentry Deployment");
                 case 3: strcopy(buffer, maxlen, "SAS Shotgun Team");
             }
         }
@@ -761,7 +892,7 @@ void GetConventionalRewardName(int role, int slot, char[] buffer, int maxlen)
                 case 0: strcopy(buffer, maxlen, "Medical Field");
                 case 1: strcopy(buffer, maxlen, "Combat Stim Package");
                 case 2: strcopy(buffer, maxlen, "Team Overheal");
-                case 3: strcopy(buffer, maxlen, "SEALS M4A1 Reinforcements");
+                case 3: strcopy(buffer, maxlen, "GIGN Shield Reinforcements");
             }
         }
         case Role_Heavy:
@@ -789,7 +920,7 @@ void GetConventionalRewardName(int role, int slot, char[] buffer, int maxlen)
             switch (slot)
             {
                 case 0: strcopy(buffer, maxlen, "Sentry Beacon");
-                case 1: strcopy(buffer, maxlen, "Level 3 Sentry Deployment");
+                case 1: strcopy(buffer, maxlen, "Tactical Invisibility");
                 case 2: strcopy(buffer, maxlen, "Emergency Recall");
                 case 3: strcopy(buffer, maxlen, "Elite Crew M249 Team");
             }
@@ -798,9 +929,9 @@ void GetConventionalRewardName(int role, int slot, char[] buffer, int maxlen)
         {
             switch (slot)
             {
-                case 0: strcopy(buffer, maxlen, "Detection Beacon");
-                case 1: strcopy(buffer, maxlen, "Scout Frenzy");
-                case 2: strcopy(buffer, maxlen, "War Machine");
+                case 0: strcopy(buffer, maxlen, "Tactical C4 Distribution");
+                case 1: strcopy(buffer, maxlen, "War Machine");
+                case 2: strcopy(buffer, maxlen, "CT Primary Ammo Blackout");
                 case 3: strcopy(buffer, maxlen, "Phoenix Antlion Guardian");
             }
         }
@@ -814,14 +945,14 @@ void GetConventionalRewardDescription(int role, int slot, char[] buffer, int max
     {
         switch (role)
         {
-            case Role_Soldier: strcopy(buffer, maxlen, "Calls in two 300-HP GIGN reinforcement bots using native CS:S weapon selection.");
-            case Role_Pyro: strcopy(buffer, maxlen, "Calls in three 300-HP GSG-9 reinforcement bots using native CS:S weapon selection.");
-            case Role_Sniper: strcopy(buffer, maxlen, "Calls in two 300-HP SAS reinforcement bots using native CS:S weapon selection.");
-            case Role_Medic: strcopy(buffer, maxlen, "Calls in two 300-HP SEALS reinforcement bots using native CS:S weapon selection.");
-            case Role_Heavy: strcopy(buffer, maxlen, "Calls in two 300-HP Arctic Avengers reinforcement bots using native CS:S weapon selection.");
+            case Role_Soldier: strcopy(buffer, maxlen, "Calls in two 300-HP SEAL reinforcement bots equipped with M4A1 rifles.");
+            case Role_Pyro: strcopy(buffer, maxlen, "Calls in three 300-HP GSG-9 bots equipped with MP5s, USPs and flashbangs.");
+            case Role_Sniper: strcopy(buffer, maxlen, "Calls in two 300-HP SAS bots equipped with M3 shotguns, USPs and smoke grenades.");
+            case Role_Medic: strcopy(buffer, maxlen, "Calls in two 300-HP GIGN reinforcement bots equipped with the shield-mod weapon slot; the shield plugin is a separate client/server dependency.");
+            case Role_Heavy: strcopy(buffer, maxlen, "Calls in two 300-HP Arctic Avengers bots equipped with AWPs, Desert Eagles and flashbangs.");
             case Role_Demoman: strcopy(buffer, maxlen, "Unleashes 15 classic HL2 zombies with 300 HP each; hostile to CT players. Requires NPCs-in-CS:S on Linux.");
-            case Role_Engineer: strcopy(buffer, maxlen, "Calls in two 300-HP Elite Crew reinforcement bots using native CS:S weapon selection.");
-            case Role_Scout: strcopy(buffer, maxlen, "Calls in one 300-HP HL2 Antlion Guard allied to T and hostile to CT. Requires NPCs-in-CS:S on Linux.");
+            case Role_Engineer: strcopy(buffer, maxlen, "Calls in two 300-HP Elite Crew bots equipped with M249s, Desert Eagles and HE grenades.");
+            case Role_Scout: strcopy(buffer, maxlen, "Calls in one 1000-HP HL2 Antlion Guard allied to T and hostile to CT. Requires NPCs-in-CS:S on Linux; unavailable on the current Windows setup.");
             default: strcopy(buffer, maxlen, "Calls in a skin-matched reinforcement unit.");
         }
         return;
@@ -833,8 +964,8 @@ void GetConventionalRewardDescription(int role, int slot, char[] buffer, int max
         {
             switch (slot)
             {
-                case 0: strcopy(buffer, maxlen, "Sweeps a wide area and reports nearby enemy positions to your team.");
-                case 1: strcopy(buffer, maxlen, "Select a bombsite or crosshair point for a Combine Gunship rocket strike.");
+                case 0: strcopy(buffer, maxlen, "Call a mobile APC from the SEAL spawn; it drops into the spawn area, then drives toward the selected position and engages enemies.");
+                case 1: strcopy(buffer, maxlen, "Select a bombsite or crosshair point for a Combine Gunship precision rocket strike.");
                 case 2: strcopy(buffer, maxlen, "A Combine Helicopter strafes the target and drops a 12-bomb sweep across the area.");
             }
         }
@@ -851,9 +982,9 @@ void GetConventionalRewardDescription(int role, int slot, char[] buffer, int max
         {
             switch (slot)
             {
-                case 0: strcopy(buffer, maxlen, "Reveals nearby enemy contacts to your team.");
+                case 0: strcopy(buffer, maxlen, "Launch a Hunter-Killer missile at a selected position; its blast damages enemies in a larger radius.");
                 case 1: strcopy(buffer, maxlen, "Call in a precision Combine Gunship rocket strike at a bombsite or crosshair point.");
-                case 2: strcopy(buffer, maxlen, "Fire a 155-damage Hunter-Killer shot at the enemy under your crosshair; if no enemy is targeted, it explodes at the ground point.");
+                case 2: strcopy(buffer, maxlen, "Deploy a Level 3 automatic sentry at the selected bombsite or crosshair point.");
             }
         }
         case Role_Medic:
@@ -869,8 +1000,8 @@ void GetConventionalRewardDescription(int role, int slot, char[] buffer, int max
         {
             switch (slot)
             {
-                case 0: strcopy(buffer, maxlen, "A Combine Helicopter drops twelve heavy grenade payloads across a wide bombing lane.");
-                case 1: strcopy(buffer, maxlen, "Nearby teammates receive up to +20 health and full armor.");
+                case 0: strcopy(buffer, maxlen, "An overhead helicopter blankets the selected area with repeated flash bursts and dense smoke. No explosive damage.");
+                case 1: strcopy(buffer, maxlen, "All connected teammates, including you, receive full armor, up to +20 health and 25% less incoming damage until their next death.");
                 case 2: strcopy(buffer, maxlen, "A Combine Gunship delivers an eighteen-payload mixed rocket and grenade assault.");
             }
         }
@@ -888,7 +1019,7 @@ void GetConventionalRewardDescription(int role, int slot, char[] buffer, int max
             switch (slot)
             {
                 case 0: strcopy(buffer, maxlen, "Deploy a stationary Combine floor-turret sentry at the selected point. Its turret automatically attacks visible enemies.");
-                case 1: strcopy(buffer, maxlen, "Deploy a Level 3 floor-turret sentry with 1800 HP, faster fire, increased range and a longer deployment lifetime.");
+                case 1: strcopy(buffer, maxlen, "Become completely invisible for 3 seconds, then reappear.");
                 case 2: strcopy(buffer, maxlen, "Recall living teammates into safe positions around you; recalled allies gain +25 health and full armor.");
             }
         }
@@ -896,9 +1027,9 @@ void GetConventionalRewardDescription(int role, int slot, char[] buffer, int max
         {
             switch (slot)
             {
-                case 0: strcopy(buffer, maxlen, "Scans nearby enemies and reports their positions to your team.");
-                case 1: strcopy(buffer, maxlen, "Gain a 10-second movement-speed surge.");
-                case 2: strcopy(buffer, maxlen, "Arms five explosive shells. While armed, aim at a surface and hold primary fire (M1); it fires on a 0.65-second cooldown.");
+                case 0: strcopy(buffer, maxlen, "Give every connected Terrorist a C4: living players receive it immediately, and dead players receive it on their next spawn this round.");
+                case 1: strcopy(buffer, maxlen, "Arms five explosive shells. While armed, aim at a surface and hold primary fire (M1); it fires on a 0.65-second cooldown.");
+                case 2: strcopy(buffer, maxlen, "Empty every CT's primary weapon clip and reserve ammunition for a short tactical blackout.");
             }
         }
         default:
@@ -934,7 +1065,7 @@ void GetSupportTierName(int role, int tier, char[] buffer, int maxlen)
             case 1: strcopy(buffer, maxlen, "Marksman Training");
             case 2: strcopy(buffer, maxlen, "High Caliber");
             case 3: strcopy(buffer, maxlen, "Recon Tagging");
-            case 4: strcopy(buffer, maxlen, "Area Recon Pulse");
+            case 4: strcopy(buffer, maxlen, "Helicopter Support");
         }
     }
     else if (role == Role_Medic)
@@ -951,20 +1082,20 @@ void GetSupportTierName(int role, int tier, char[] buffer, int maxlen)
     {
         switch (tier)
         {
-            case 1: strcopy(buffer, maxlen, "Fat Scout Shotguns");
-            case 2: strcopy(buffer, maxlen, "Explosive Shells");
-            case 3: strcopy(buffer, maxlen, "Heavy Armor");
-            case 4: strcopy(buffer, maxlen, "Explosive Volley");
+            case 1: strcopy(buffer, maxlen, "Fireproof Assault");
+            case 2: strcopy(buffer, maxlen, "Light Weight");
+            case 3: strcopy(buffer, maxlen, "Demolition Charge");
+            case 4: strcopy(buffer, maxlen, "Alien Invasion");
         }
     }
     else if (role == Role_Demoman)
     {
         switch (tier)
         {
-            case 1: strcopy(buffer, maxlen, "Demoknight Training");
-            case 2: strcopy(buffer, maxlen, "Light Weight");
-            case 3: strcopy(buffer, maxlen, "Full Armor");
-            case 4: strcopy(buffer, maxlen, "Demolition Charge");
+            case 1: strcopy(buffer, maxlen, "Grenade Carrier");
+            case 2: strcopy(buffer, maxlen, "Explosive Shells");
+            case 3: strcopy(buffer, maxlen, "Juggernaut");
+            case 4: strcopy(buffer, maxlen, "Explosive Volley");
         }
     }
     else if (role == Role_Engineer)
@@ -983,7 +1114,7 @@ void GetSupportTierName(int role, int tier, char[] buffer, int maxlen)
         {
             case 1: strcopy(buffer, maxlen, "SMG Specialist");
             case 2: strcopy(buffer, maxlen, "Adrenaline Movement");
-            case 3: strcopy(buffer, maxlen, "Target Marking");
+            case 3: strcopy(buffer, maxlen, "Headshot Immunity");
             case 4: strcopy(buffer, maxlen, "Adrenaline Rush");
         }
     }
@@ -1017,10 +1148,10 @@ void GetSupportTierDescription(int role, int tier, char[] buffer, int maxlen)
     {
         switch (tier)
         {
-            case 1: strcopy(buffer, maxlen, "AWP hits deal 18% additional damage; earn $1000 for each enemy kill.");
-            case 2: strcopy(buffer, maxlen, "Raises AWP damage bonus to 30%; earn an additional $1500 at each round start.");
-            case 3: strcopy(buffer, maxlen, "AWP hits mark the target for your team for 10 seconds.");
-            case 4: strcopy(buffer, maxlen, "Use the perk menu to reveal nearby enemies with team-only 10-second markers.");
+            case 1: strcopy(buffer, maxlen, "All sniper rifles and assault rifles deal 18% additional damage; earn $1000 for each enemy kill.");
+            case 2: strcopy(buffer, maxlen, "Raises the bonus to 30% for all rifles; earn an additional $1500 at each round start.");
+            case 3: strcopy(buffer, maxlen, "Hits with any weapon mark the target for your team for 4 seconds.");
+            case 4: strcopy(buffer, maxlen, "Call a helicopter to patrol and provide area fire for 90 seconds; 180-second cooldown.");
         }
     }
     else if (role == Role_Medic)
@@ -1037,27 +1168,27 @@ void GetSupportTierDescription(int role, int tier, char[] buffer, int maxlen)
     {
         switch (tier)
         {
-            case 1: strcopy(buffer, maxlen, "Your Support loadout uses shotguns; explosive shells require a shotgun in hand.");
-            case 2: strcopy(buffer, maxlen, "M3 and XM1014 hits create one small blast per shot, not per pellet.");
-            case 3: strcopy(buffer, maxlen, "Spawns with full armor.");
-            case 4: strcopy(buffer, maxlen, "Use the perk menu to temporarily increase explosive-shell splash damage.");
+            case 1: strcopy(buffer, maxlen, "Immune to fire damage and receive full armor while Support is active.");
+            case 2: strcopy(buffer, maxlen, "Move 10% faster.");
+            case 3: strcopy(buffer, maxlen, "Permanent while Support is selected: move 20% faster and take 20% less incoming damage.");
+            case 4: strcopy(buffer, maxlen, "Call a Combine Dropship over bombsite A/B or your crosshair point; it drops two SMG troops and two shotgun troops allied to T (180-second cooldown).");
         }
     }
     else if (role == Role_Demoman)
     {
         switch (tier)
         {
-            case 1: strcopy(buffer, maxlen, "Fall damage is negated.");
-            case 2: strcopy(buffer, maxlen, "Move 10% faster.");
-            case 3: strcopy(buffer, maxlen, "Spawns with full armor.");
-            case 4: strcopy(buffer, maxlen, "Use the perk menu to activate a short speed charge.");
+            case 1: strcopy(buffer, maxlen, "Carry a full HE, flashbang and smoke-grenade inventory.");
+            case 2: strcopy(buffer, maxlen, "All firearm hits create a larger, more damaging blast once per shot.");
+            case 3: strcopy(buffer, maxlen, "150 HP with headshot protection; no bonus armor.");
+            case 4: strcopy(buffer, maxlen, "Call a Combine Dropship to drop seven explosive barrels over a selected area (180-second cooldown; HL2 barrel model required for barrel visuals).");
         }
     }
     else if (role == Role_Engineer)
     {
         switch (tier)
         {
-            case 1: strcopy(buffer, maxlen, "Spawns with full armor.");
+            case 1: strcopy(buffer, maxlen, "Spawns with full armor and unlocks a free Sentry Beacon deployment in !perks (45-second cooldown).");
             case 2: strcopy(buffer, maxlen, "Restores +25 HP on spawn, up to the 150 HP cap.");
             case 3: strcopy(buffer, maxlen, "Select this tier in !perks to resupply all living teammates with primary/secondary reserve ammo, armor and HE/flash grenades (45s cooldown).");
             case 4: strcopy(buffer, maxlen, "Call an APC from your spawn room to guard a bombsite or your crosshair target; it fires small-caliber rounds and can be destroyed by enemy bullets.");
@@ -1069,8 +1200,8 @@ void GetSupportTierDescription(int role, int tier, char[] buffer, int maxlen)
         {
             case 1: strcopy(buffer, maxlen, "Gain a movement bonus only while holding an SMG.");
             case 2: strcopy(buffer, maxlen, "Adds a further 5% movement speed while using an SMG; Adrenaline Rush refills clip/reserve ammo and suppresses recoil/spread.");
-            case 3: strcopy(buffer, maxlen, "SMG hits announce the marked target to your team.");
-            case 4: strcopy(buffer, maxlen, "Use the perk menu for an 8-second SMG-only speed surge with reserve/clip refill and recoil/accuracy suppression.");
+            case 3: strcopy(buffer, maxlen, "Headshots deal normal body-shot damage; the headshot multiplier is negated.");
+            case 4: strcopy(buffer, maxlen, "Use the perk menu for an 8-second SMG-only speed surge with reserve/clip refill and recoil/accuracy suppression; also grants one mid-air jump.");
         }
     }
     else
@@ -1109,13 +1240,13 @@ bool IsTargetReward(int role, int slot)
     // targeted rewards use bombsites on de_ maps or crosshair ground traces.
     switch (role)
     {
-        case Role_Soldier: return slot == 1 || slot == 2;
+        case Role_Soldier: return slot == 0 || slot == 1 || slot == 2;
         case Role_Pyro: return slot == 0 || slot == 1;
-        case Role_Sniper: return slot == 1;
+        case Role_Sniper: return slot == 0 || slot == 1 || slot == 2;
         case Role_Medic: return slot == 0;
         case Role_Heavy: return slot == 0 || slot == 2;
         case Role_Demoman: return slot == 0 || slot == 1 || slot == 2;
-        case Role_Engineer: return slot == 0 || slot == 1;
+        case Role_Engineer: return slot == 0;
     }
     return false;
 }
@@ -1129,10 +1260,10 @@ int GetReinforcementCount(int role)
 {
     switch (role)
     {
-        case Role_Soldier: return 2;  // GIGN flashbang assault bots.
+        case Role_Soldier: return 2;  // SEAL M4A1 bots.
         case Role_Pyro: return 3;     // GSG-9 MP5 bots.
         case Role_Sniper: return 2;   // SAS shotgun bots.
-        case Role_Medic: return 2;    // SEALS M4A1 bots.
+        case Role_Medic: return 2;    // GIGN shield-mod bots.
         case Role_Heavy: return 2;    // Arctic Avengers AWP bots.
         case Role_Engineer: return 2; // Elite Crew M249 bots.
     }
@@ -1143,8 +1274,8 @@ int GetReinforcementKindForRole(int role)
 {
     switch (role)
     {
-        case Role_Medic: return Reinforce_SEALS_M4A1;
-        case Role_Soldier: return Reinforce_GIGN_Flash;
+        case Role_Medic: return Reinforce_GIGN_Shield;
+        case Role_Soldier: return Reinforce_SEALS_M4A1;
         case Role_Pyro: return Reinforce_GSG9_MP5;
         case Role_Sniper: return Reinforce_SAS_Shotgun;
         case Role_Engineer: return Reinforce_EliteCrew_M249;
@@ -1399,7 +1530,7 @@ void ShowKillstreakMenu(int client)
     char roleName[48], title[128], progress[16];
     GetRoleName(role, roleName, sizeof(roleName));
     FormatKillProgress(g_fKillProgress[client], progress, sizeof(progress));
-    Format(title, sizeof(title), "%s CONVENTIONAL KILLSTREAKS\nProgress: %s kills (death loses half)", roleName, progress);
+    Format(title, sizeof(title), "%s CONVENTIONAL KILLSTREAKS\nProgress: %s kills (retained after death)", roleName, progress);
     Menu menu = new Menu(MenuHandler_Killstreak);
     menu.SetTitle(title);
 
@@ -1481,6 +1612,9 @@ void ShowPerksMenu(int client)
         IntToString(tier, info, sizeof(info));
         menu.AddItem(info, label, tier <= unlocked ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
     }
+    if (role == Role_Engineer && unlocked >= 1)
+        menu.AddItem("free_sentry", "BATTLE ENGINEER FREE SENTRY BEACON | 45s cooldown");
+
     if (role == Role_Engineer)
     {
         char ammoLabel[96];
@@ -1548,6 +1682,8 @@ public int MenuHandler_Perks(Menu menu, MenuAction action, int client, int item)
             RefillEngineerTeamAmmo(client);
         else if (StrEqual(info, "dispenser", false))
             DeployEngineerDispenser(client);
+        else if (StrEqual(info, "free_sentry", false))
+            ActivateEngineerFreeSentry(client);
         else
             UseSupportTier(client, StringToInt(info));
     }
@@ -1718,31 +1854,54 @@ bool GetCrosshairEnemy(int client, int &target)
 
 void ActivateHunterKiller(int client)
 {
-    int target = 0;
-    if (GetCrosshairEnemy(client, target))
+    int targetClient = 0;
+    bool playerTarget = GetCrosshairEnemy(client, targetClient);
+    float start[3], impact[3], direction[3];
+    GetClientEyePosition(client, start);
+    if (playerTarget)
+        GetClientEyePosition(targetClient, impact);
+    else if (!GetCrosshairGroundPoint(client, impact))
     {
-        float start[3], finish[3], direction[3];
-        GetClientEyePosition(client, start);
-        GetClientEyePosition(target, finish);
-        MakeVectorFromPoints(start, finish, direction);
-        int color[4] = {255, 210, 80, 255};
-        if (g_iAPCTracerSprite > 0)
-        {
-            TE_SetupBeamPoints(start, finish, g_iAPCTracerSprite, 0, 0, 0, 0.15, 4.0, 1.0, 0, 0.0, color, 0);
-            TE_SendToAll(0.0);
-        }
-        SDKHooks_TakeDamage(target, client, client, 155.0, DMG_BULLET);
-        PrintToChatAll("\x04[MW2]\x03 %N\x01 fired a HUNTER-KILLER shot at %N!", client, target);
+        PrintToChat(client, "\x04[MW2]\x01 Aim at an enemy or visible ground surface before activating Hunter-Killer.");
+        return;
+    }
+
+    MakeVectorFromPoints(start, impact, direction);
+    float distance = GetVectorLength(direction);
+    if (distance < 1.0)
+        return;
+
+    float damage = playerTarget ? 155.0 : 110.0;
+    float radius = playerTarget ? 72.0 : 185.0;
+    float angles[3];
+    GetVectorAngles(direction, angles);
+    int missile = -1;
+    if (g_iRocketModelIndex > 0)
+        missile = CreateManagedModelAsset(g_sRocketModel, Asset_Rocket, GetClientUserId(client),
+            GetClientTeam(client), start, angles, 18.0, 5.0);
+
+    if (missile > MaxClients && missile < MW2_MAX_ASSET_ENTS && IsValidEntity(missile))
+    {
+        SetPayloadData(missile, impact, direction, damage, radius, false);
+        PrintToChatAll("\x04[MW2]\x03 %N\x01 launched a HUNTER-KILLER missile!", client);
     }
     else
     {
-        float point[3];
-        if (!GetCrosshairGroundPoint(client, point))
+        // Keep gameplay working when the configured missile model is unavailable.
+        int color[4] = {255, 166, 42, 255};
+        if (g_iAPCTracerSprite > 0)
         {
-            PrintToChat(client, "\x04[MW2]\x01 Aim at an enemy or visible ground surface before activating Hunter-Killer.");
-            return;
+            TE_SetupBeamPoints(start, impact, g_iAPCTracerSprite, 0, 0, 0,
+                0.35, 5.0, 1.5, 0, 0.0, color, 0);
+            TE_SendToAll(0.0);
         }
-        ApplyBlastAtPoint(client, point, 185.0, 110.0, true);
+        float travel = distance / 1550.0;
+        if (travel < 0.35) travel = 0.35;
+        if (travel > 1.75) travel = 1.75;
+        CreateTimer(travel, Timer_DelayedPayloadImpact,
+            CreateDataPackForPayload(GetClientUserId(client), GetClientTeam(client), impact, damage, radius, false),
+            TIMER_FLAG_NO_MAPCHANGE);
+        PrintToChatAll("\x04[MW2]\x03 %N\x01 launched a HUNTER-KILLER strike (missile model unavailable).", client);
     }
 }
 
@@ -1792,16 +1951,39 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
     if (!IsValidClient(client, true))
         return Plugin_Continue;
 
+    // Phoenix tier 4 keeps the existing SMG rush and adds one extra mid-air jump.
+    bool phoenixDoubleJump = GetClientRole(client) == Role_Scout
+        && g_iDoctrine[client] == Doctrine_Support
+        && GetSupportTierForCredits(g_iWarCredits[client][Role_Scout]) >= 4;
+    bool onGround = (GetEntityFlags(client) & FL_ONGROUND) != 0;
+    bool jumpHeld = (buttons & IN_JUMP) != 0;
+    if (!phoenixDoubleJump)
+    {
+        g_bScoutDoubleJumpUsed[client] = false;
+        g_bScoutJumpHeld[client] = jumpHeld;
+    }
+    else
+    {
+        if (onGround)
+            g_bScoutDoubleJumpUsed[client] = false;
+        if (!onGround && jumpHeld && !g_bScoutJumpHeld[client] && !g_bScoutDoubleJumpUsed[client])
+        {
+            float velocity[3];
+            GetEntPropVector(client, Prop_Data, "m_vecVelocity", velocity);
+            velocity[2] = 285.0;
+            TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, velocity);
+            g_bScoutDoubleJumpUsed[client] = true;
+        }
+        g_bScoutJumpHeld[client] = jumpHeld;
+    }
+
     // While armed, primary-fire becomes the War Machine trigger. Holding M1
     // fires on the 0.65-second cooldown and temporarily replaces gunfire.
     if (g_iWarMachineAmmo[client] > 0 && GetClientRole(client) == Role_Scout
-        && g_iDoctrine[client] == Doctrine_Conventional)
+        && g_iDoctrine[client] == Doctrine_Conventional && (buttons & IN_ATTACK) != 0)
     {
-        if ((buttons & IN_ATTACK) != 0)
-        {
-            buttons &= ~IN_ATTACK;
-            FireWarMachineShell(client);
-        }
+        buttons &= ~IN_ATTACK;
+        FireWarMachineShell(client);
     }
     return Plugin_Continue;
 }
@@ -1938,16 +2120,33 @@ void ExecuteKillstreakAtPoint(int client, int slot, const float point[3])
     GetConventionalRewardName(role, slot, reward, sizeof(reward));
 
     // Vehicles and aircraft announce themselves after their visual/scripted
-    // deployment has actually been started. Failed APC creation refunds stock.
+    // deployment has actually been started. Failed deployment refunds stock.
+    if (role == Role_Soldier && slot == 0)
+    {
+        if (!StartAPCConvoy(client, point, false))
+            g_iRewardStock[client][role][slot]++;
+        return;
+    }
+    if (role == Role_Sniper && slot == 0)
+    {
+        LaunchHunterKillerAtPoint(client, point, 155.0, 300.0);
+        return;
+    }
+    if (role == Role_Sniper && slot == 2)
+    {
+        if (!StartStationaryAPCSentry(client, point, true))
+            g_iRewardStock[client][role][slot]++;
+        return;
+    }
     if (role == Role_Demoman && slot == 2)
     {
         if (!StartAPCConvoy(client, point, false))
             g_iRewardStock[client][role][slot]++;
         return;
     }
-    if (role == Role_Engineer && (slot == 0 || slot == 1))
+    if (role == Role_Engineer && slot == 0)
     {
-        if (!StartStationaryAPCSentry(client, point, slot == 1))
+        if (!StartStationaryAPCSentry(client, point, false))
             g_iRewardStock[client][role][slot]++;
         return;
     }
@@ -1985,7 +2184,7 @@ void ExecuteKillstreakAtPoint(int client, int slot, const float point[3])
     }
     if (role == Role_Heavy && slot == 0)
     {
-        StartAirAttack(client, point, AirAttack_BomberGrenades, true, 12, 86.0, 300.0);
+        StartAirAttack(client, point, AirAttack_Suppressive, true, 0, 0.0, 0.0);
         return;
     }
     if (role == Role_Heavy && slot == 2)
@@ -2014,18 +2213,117 @@ void ExecuteKillstreakAtPoint(int client, int slot, const float point[3])
     ApplyBlastAtPoint(client, point, radius, damage, true);
 }
 
+bool GiveTacticalC4ToClient(int client)
+{
+    if (!IsValidClient(client, true) || GetClientTeam(client) != TEAM_T
+        || !g_bTacticalC4ActiveThisRound || g_bTacticalC4Issued[client])
+        return false;
+
+    int existing = GetPlayerWeaponSlot(client, 4);
+    if (existing > MaxClients && IsValidEntity(existing))
+    {
+        g_bTacticalC4Issued[client] = true;
+        return false;
+    }
+
+    int bomb = GivePlayerItem(client, "weapon_c4");
+    if (bomb <= MaxClients || !IsValidEntity(bomb))
+        return false;
+
+    g_bTacticalC4Issued[client] = true;
+    return true;
+}
+
+public Action Timer_GiveTacticalC4(Handle timer, any userId)
+{
+    int client = GetClientOfUserId(userId);
+    if (IsValidClient(client, true))
+        GiveTacticalC4ToClient(client);
+    return Plugin_Stop;
+}
+
+int GrantBombsToTerrorists()
+{
+    g_bTacticalC4ActiveThisRound = true;
+    int recipients = 0;
+    for (int target = 1; target <= MaxClients; target++)
+    {
+        if (!IsClientInGame(target) || GetClientTeam(target) != TEAM_T)
+            continue;
+
+        int existing = GetPlayerWeaponSlot(target, 4);
+        if (existing > MaxClients && IsValidEntity(existing))
+        {
+            g_bTacticalC4Issued[target] = true;
+            recipients++;
+        }
+        else if (IsPlayerAlive(target))
+        {
+            if (GiveTacticalC4ToClient(target))
+                recipients++;
+        }
+        else
+        {
+            // Dead Terrorists receive their C4 on their next spawn this round.
+            recipients++;
+        }
+    }
+    return recipients;
+}
+
+int StripCTPrimaryAmmo()
+{
+    int affected = 0;
+    for (int target = 1; target <= MaxClients; target++)
+    {
+        if (!IsValidClient(target, true) || GetClientTeam(target) != TEAM_CT)
+            continue;
+        int primary = GetPlayerWeaponSlot(target, 0);
+        if (primary > MaxClients && IsValidEntity(primary))
+        {
+            if (HasEntProp(primary, Prop_Send, "m_iClip1"))
+                SetEntProp(primary, Prop_Send, "m_iClip1", 0);
+            if (HasEntProp(primary, Prop_Send, "m_iPrimaryAmmoType"))
+            {
+                int ammoType = GetEntProp(primary, Prop_Send, "m_iPrimaryAmmoType");
+                if (ammoType >= 0 && HasEntProp(target, Prop_Send, "m_iAmmo"))
+                    SetEntProp(target, Prop_Send, "m_iAmmo", 0, 4, ammoType);
+            }
+            affected++;
+        }
+    }
+    return affected;
+}
+
+void SetClientInvisible(int client, bool invisible)
+{
+    if (!IsValidClient(client))
+        return;
+
+    int alpha = invisible ? 0 : 255;
+    SetEntityRenderMode(client, invisible ? RENDER_TRANSCOLOR : RENDER_NORMAL);
+    SetEntityRenderColor(client, 255, 255, 255, alpha);
+
+    // Hide the attached weapon models too, otherwise the invisible player can
+    // still be tracked by their floating rifle/pistol. Restore their normal alpha
+    // when the three-second effect ends.
+    for (int slot = 0; slot <= 4; slot++)
+    {
+        int weapon = GetPlayerWeaponSlot(client, slot);
+        if (weapon <= MaxClients || !IsValidEntity(weapon))
+            continue;
+        SetEntityRenderMode(weapon, invisible ? RENDER_TRANSCOLOR : RENDER_NORMAL);
+        SetEntityRenderColor(weapon, 255, 255, 255, alpha);
+    }
+}
+
 void ExecuteNonTargetReward(int client, int role, int slot)
 {
     char reward[80];
     GetConventionalRewardName(role, slot, reward, sizeof(reward));
     PrintToChatAll("\x04[MW2]\x03 %N\x01 activated %s!", client, reward);
 
-    if (role == Role_Soldier && slot == 0)
-    {
-        ActivateTeamVSAT(client, 10.0);
-
-    }
-    else if (role == Role_Pyro && slot == 2)
+    if (role == Role_Pyro && slot == 2)
     {
         float origin[3];
         GetClientAbsOrigin(client, origin);
@@ -2033,16 +2331,8 @@ void ExecuteNonTargetReward(int client, int role, int slot)
         SetArmorValue(client, 100);
         g_fSpeedBuffUntil[client] = GetGameTime() + 9.0;
         g_fDamageBoostUntil[client] = GetGameTime() + 9.0;
-        IgniteEnemiesInRadius(client, origin, 245.0, 4.0);
+        IgniteEnemiesInRadius(client, origin, 245.0, 6.0);
         PrintToChat(client, "\x04[MW2]\x01 Inferno Rage: self-repair, full armor, enhanced damage and a 9-second speed surge.");
-    }
-    else if (role == Role_Sniper && slot == 0)
-    {
-        ActivateTeamVSAT(client, 10.0);
-    }
-    else if (role == Role_Sniper && slot == 2)
-    {
-        ActivateHunterKiller(client);
     }
     else if (role == Role_Medic && slot == 1)
     {
@@ -2054,44 +2344,49 @@ void ExecuteNonTargetReward(int client, int role, int slot)
     }
     else if (role == Role_Heavy && slot == 1)
     {
-        float origin[3];
-        GetClientAbsOrigin(client, origin);
         int team = GetClientTeam(client);
         int recipients = 0;
         for (int ally = 1; ally <= MaxClients; ally++)
         {
-            if (!IsValidClient(ally, true) || GetClientTeam(ally) != team)
+            if (!IsValidClient(ally) || GetClientTeam(ally) != team)
                 continue;
-            float pos[3];
-            GetClientAbsOrigin(ally, pos);
-            if (GetVectorDistance(origin, pos) <= 720.0)
+
+            g_bHeavyArmorCacheActive[ally] = true;
+            if (IsPlayerAlive(ally))
             {
                 SetArmorValue(ally, 100);
                 SetEntityHealth(ally, MinInt(GetClientHealth(ally) + 20, 150));
-                recipients++;
             }
+            PrintToChat(ally, "\x04[MW2]\x01 Heavy Armor Cache: full armor and 25% damage reduction until your next death.");
+            recipients++;
         }
-        PrintToChat(client, "\x04[MW2]\x01 Heavy Armor Cache resupplied %d teammate(s).", recipients);
+        PrintToChat(client, "\x04[MW2]\x01 Heavy Armor Cache applied to your whole team (%d player(s)).", recipients);
     }
     else if (role == Role_Engineer && slot == 2)
     {
         ActivateEmergencyRecall(client);
     }
+    else if (role == Role_Engineer && slot == 1)
+    {
+        g_fInvisibilityUntil[client] = GetGameTime() + 3.0;
+        SetClientInvisible(client, true);
+        PrintToChat(client, "\x04[MW2]\x01 Tactical Invisibility active for 3 seconds.");
+    }
     else if (role == Role_Scout && slot == 0)
     {
-        ActivateTeamVSAT(client, 10.0);
+        int granted = GrantBombsToTerrorists();
+        PrintToChatAll("\x04[MW2]\x03 %N\x01 distributed C4 to %d Terrorist(s).", client, granted);
     }
     else if (role == Role_Scout && slot == 1)
-    {
-        g_fSpeedBuffUntil[client] = GetGameTime() + 10.0;
-        g_fScoutRageUntil[client] = GetGameTime() + 10.0;
-        PrintToChat(client, "\x04[MW2]\x01 Scout Frenzy active: SMG speed, sustained reserve ammo and reduced recoil for 10 seconds!");
-    }
-    else if (role == Role_Scout && slot == 2)
     {
         g_iWarMachineAmmo[client] = 5;
         g_fWarMachineNextShot[client] = 0.0;
         PrintToChat(client, "\x04[MW2]\x01 WAR MACHINE armed: five explosive shells. Aim and hold M1 to fire; 0.65-second cycling cooldown.");
+    }
+    else if (role == Role_Scout && slot == 2)
+    {
+        int affected = StripCTPrimaryAmmo();
+        PrintToChatAll("\x04[MW2]\x03 %N\x01 triggered PRIMARY AMMO BLACKOUT! %d CT player(s) lost primary ammunition.", client, affected);
     }
     else if (role == Role_Demoman)
     {
@@ -2128,7 +2423,7 @@ void AwardConventionalKill(int client)
     }
     char progress[16];
     FormatKillProgress(g_fKillProgress[client], progress, sizeof(progress));
-    PrintToChat(client, "\x04[MW2]\x01 Killstreak progress: %s kills (half progress survives death).", progress);
+    PrintToChat(client, "\x04[MW2]\x01 Killstreak progress: %s kills (progress retained across lives).", progress);
 }
 
 void AwardWarCredits(int client, int amount)
@@ -2151,6 +2446,31 @@ void AwardWarCredits(int client, int amount)
     else
     {
         PrintToChat(client, "\x04[MW2]\x01 +%d War Credit(s). Total: %d.", amount, g_iWarCredits[client][role]);
+    }
+}
+
+void ActivateEngineerFreeSentry(int client)
+{
+    if (!IsValidClient(client, true) || GetClientRole(client) != Role_Engineer
+        || g_iDoctrine[client] != Doctrine_Support
+        || GetSupportTierForCredits(g_iWarCredits[client][Role_Engineer]) < 1)
+        return;
+    float now = GetGameTime();
+    if (now < g_fSupportCooldown[client])
+    {
+        PrintToChat(client, "\x04[MW2]\x01 Engineer ability cooling down: %.0f seconds.", g_fSupportCooldown[client] - now);
+        return;
+    }
+    float point[3];
+    if (!GetCrosshairGroundPoint(client, point))
+    {
+        PrintToChat(client, "\x04[MW2]\x01 Aim at a visible ground surface to deploy the free sentry beacon.");
+        return;
+    }
+    if (StartStationaryAPCSentry(client, point, false))
+    {
+        g_fSupportCooldown[client] = now + SUPPORT_COOLDOWN;
+        PrintToChatAll("\x04[MW2]\x03 %N\x01 deployed a free Battle Engineer sentry beacon!", client);
     }
 }
 
@@ -2189,6 +2509,11 @@ void ActivateSupportUltimate(int client, int role)
     // Every Scout Support movement effect is SMG-dependent. Reject the active
     // Adrenaline Rush before starting its cooldown if the player has another
     // weapon equipped; the passive timer also removes the speed bonus off-SMG.
+    if (role == Role_Heavy || role == Role_Demoman || role == Role_Sniper)
+    {
+        OpenSupportAPCTargetMenu(client);
+        return;
+    }
     if (role == Role_Scout)
     {
         char activeWeapon[32];
@@ -2309,6 +2634,8 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
     if (!IsValidClient(client))
         return;
 
+    if (g_bTacticalC4ActiveThisRound && GetClientTeam(client) == TEAM_T && !g_bTacticalC4Issued[client])
+        CreateTimer(0.10, Timer_GiveTacticalC4, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 
     if (SetHL2NPCPlayerTargetName(client))
         RefreshManagedHL2NPCRelationships();
@@ -2348,8 +2675,18 @@ public Action Timer_ApplyLoadout(Handle timer, any userId)
     if (!IsValidClient(client, true) || !IsDoctrineEnabled())
         return Plugin_Stop;
 
+    bool pendingAgentChanged = false;
+    if (g_bPendingAgentModel[client])
+    {
+        if (!IsModelPrecached(g_sPendingAgentModel[client]))
+            PrecacheModel(g_sPendingAgentModel[client], true);
+        SetEntityModel(client, g_sPendingAgentModel[client]);
+        g_bPendingAgentModel[client] = false;
+        g_sPendingAgentModel[client][0] = '\0';
+        pendingAgentChanged = true;
+    }
     if (g_cvSkinAutoAssign.BoolValue)
-        AssignRoleFromPlayerSkin(client, false);
+        AssignRoleFromPlayerSkin(client, pendingAgentChanged);
     if (GetClientRole(client) == Role_None)
     {
         if (IsFakeClient(client))
@@ -2392,6 +2729,77 @@ public Action Timer_ApplyLoadout(Handle timer, any userId)
     }
     ApplySpawnPassives(client);
     return Plugin_Stop;
+}
+
+bool IsPlayerWithinBuyWindow()
+{
+    if (g_fRoundStartGameTime <= 0.0)
+        return false;
+    float buyMinutes = (g_cvNativeBuyTime != null) ? g_cvNativeBuyTime.FloatValue : 1.5;
+    return buyMinutes > 0.0 && GetGameTime() <= g_fRoundStartGameTime + buyMinutes * 60.0;
+}
+
+bool GetJoinClassModel(int team, int classIndex, char[] model, int maxlen)
+{
+    // CS:S team class indices: CT Urban/GSG9/SAS/GIGN; T Phoenix/Leet/Arctic/Guerilla.
+    if (team == TEAM_CT)
+    {
+        switch (classIndex)
+        {
+            case 1: strcopy(model, maxlen, "models/player/ct_urban.mdl");
+            case 2: strcopy(model, maxlen, "models/player/ct_gsg9.mdl");
+            case 3: strcopy(model, maxlen, "models/player/ct_sas.mdl");
+            case 4: strcopy(model, maxlen, "models/player/ct_gign.mdl");
+            default: return false;
+        }
+        return true;
+    }
+    if (team == TEAM_T)
+    {
+        switch (classIndex)
+        {
+            case 1: strcopy(model, maxlen, "models/player/t_phoenix.mdl");
+            case 2: strcopy(model, maxlen, "models/player/t_leet.mdl");
+            case 3: strcopy(model, maxlen, "models/player/t_arctic.mdl");
+            case 4: strcopy(model, maxlen, "models/player/t_guerilla.mdl");
+            default: return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+public Action Command_JoinClass(int client, const char[] command, int args)
+{
+    if (!IsValidClient(client) || !IsPlayerAlive(client))
+        return Plugin_Continue;
+    if (!IsPlayerWithinBuyWindow())
+    {
+        PrintToChat(client, "\x04[MW2]\x01 Agent selection is only available during buying time. Your current agent remains active this round.");
+        return Plugin_Handled;
+    }
+    if (args < 1)
+        return Plugin_Continue;
+
+    char classArg[8], model[PLATFORM_MAX_PATH];
+    GetCmdArg(1, classArg, sizeof(classArg));
+    if (!GetJoinClassModel(GetClientTeam(client), StringToInt(classArg), model, sizeof(model)))
+        return Plugin_Continue;
+
+    strcopy(g_sPendingAgentModel[client], sizeof(g_sPendingAgentModel[]), model);
+    g_bPendingAgentModel[client] = true;
+    PrintToChat(client, "\x04[MW2]\x01 Agent change queued for next round. You do NOT need to kill yourself or respawn manually.");
+    return Plugin_Handled;
+}
+
+public Action Command_BlockBuytimeSuicide(int client, const char[] command, int args)
+{
+    if (IsValidClient(client, true) && IsPlayerWithinBuyWindow())
+    {
+        PrintToChat(client, "\x04[MW2]\x01 Suicide is disabled during buying time. Agent changes apply safely next round.");
+        return Plugin_Handled;
+    }
+    return Plugin_Continue;
 }
 
 void ApplyRoleLoadout(int client)
@@ -2437,19 +2845,42 @@ void ApplySpawnPassives(int client)
     if (role == Role_None)
         return;
 
+    if (g_bHeavyArmorCacheActive[client])
+        SetArmorValue(client, 100);
+
+    bool guerillaJuggernaut = g_iDoctrine[client] == Doctrine_Support
+        && role == Role_Demoman
+        && GetSupportTierForCredits(g_iWarCredits[client][role]) >= 3;
+    SetClientMaximumHealth(client, guerillaJuggernaut ? 150 : 100);
+
     if (g_iDoctrine[client] == Doctrine_Support)
     {
         int credits = g_iWarCredits[client][role];
         int tier = GetSupportTierForCredits(credits);
 
-        if ((role == Role_Soldier && tier >= 2) || (role == Role_Demoman && tier >= 3)
-            || (role == Role_Pyro && tier >= 3))
+        if ((role == Role_Soldier && tier >= 2) || (role == Role_Pyro && tier >= 3))
             SetEntityHealth(client, MinInt(GetClientHealth(client) + 25, 150));
-        if ((role == Role_Soldier && tier >= 3) || (role == Role_Heavy && tier >= 3) || (role == Role_Demoman && tier >= 3) || (role == Role_Engineer && tier >= 1))
+        if ((role == Role_Soldier && tier >= 3) || (role == Role_Heavy && tier >= 1) || (role == Role_Engineer && tier >= 1))
             SetArmorValue(client, 100);
         if (role == Role_Engineer && tier >= 2)
             SetEntityHealth(client, MinInt(GetClientHealth(client) + 25, 150));
+        if (guerillaJuggernaut)
+            SetEntityHealth(client, 150);
+        if (role == Role_Demoman && tier >= 1)
+        {
+            GiveGrenade(client, "weapon_hegrenade", 1);
+            GiveGrenade(client, "weapon_flashbang", 2);
+            GiveGrenade(client, "weapon_smokegrenade", 1);
+        }
     }
+}
+
+void SetClientMaximumHealth(int client, int maximum)
+{
+    if (HasEntProp(client, Prop_Data, "m_iMaxHealth"))
+        SetEntProp(client, Prop_Data, "m_iMaxHealth", maximum);
+    if (HasEntProp(client, Prop_Send, "m_iMaxHealth"))
+        SetEntProp(client, Prop_Send, "m_iMaxHealth", maximum);
 }
 
 void SetArmorValue(int client, int value)
@@ -2470,6 +2901,9 @@ public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
     if (!IsValidClient(client))
         return;
     int team = event.GetInt("team");
+    if (team != TEAM_T)
+        g_bTacticalC4Issued[client] = false;
+    g_bHeavyArmorCacheActive[client] = false;
     SetHL2NPCPlayerTargetName(client);
     RefreshManagedHL2NPCRelationships();
     int role = g_iRole[client];
@@ -2483,6 +2917,10 @@ public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
         g_fDamageBoostUntil[client] = 0.0;
         g_fSpeedBuffUntil[client] = 0.0;
         g_fScoutRageUntil[client] = 0.0;
+        g_fInvisibilityUntil[client] = 0.0;
+        SetClientInvisible(client, false);
+        g_bScoutDoubleJumpUsed[client] = false;
+        g_bScoutJumpHeld[client] = false;
         SetClientMoveMultiplier(client, 1.0);
         PrintToChat(client, "\x04[MW2]\x01 Your team changed; select a standard skin for that team, then use !class.");
     }
@@ -2494,12 +2932,17 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
     int attacker = GetClientOfUserId(event.GetInt("attacker"));
     if (IsValidClient(victim))
     {
-        CreateTimer(0.10, Timer_ResetKillStreakAfterDeath, GetClientUserId(victim), TIMER_FLAG_NO_MAPCHANGE);
+        // Conventional progress, reward stock, Support credits and unused War Machine shells
+        // intentionally survive death. Only temporary/per-life combat effects are cleared.
         g_iHERemaining[victim] = 0;
-        g_iWarMachineAmmo[victim] = 0;
+        g_bHeavyArmorCacheActive[victim] = false;
         g_fDamageBoostUntil[victim] = 0.0;
         g_fSpeedBuffUntil[victim] = 0.0;
         g_fScoutRageUntil[victim] = 0.0;
+        g_fInvisibilityUntil[victim] = 0.0;
+        SetClientInvisible(victim, false);
+        g_bScoutDoubleJumpUsed[victim] = false;
+        g_bScoutJumpHeld[victim] = false;
         SetClientMoveMultiplier(victim, 1.0);
     }
 
@@ -2516,14 +2959,6 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
     ClearDamageForVictim(victim);
 }
 
-public Action Timer_ResetKillStreakAfterDeath(Handle timer, any userId)
-{
-    int client = GetClientOfUserId(userId);
-    if (IsValidClient(client) && !g_bRoundEnding)
-        g_fKillProgress[client] *= 0.5; // every death halves the exact remaining fractional progress
-    return Plugin_Stop;
-}
-
 public Action Timer_ClearRoundEndingFlag(Handle timer)
 {
     g_bRoundEnding = false;
@@ -2533,20 +2968,22 @@ public Action Timer_ClearRoundEndingFlag(Handle timer)
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
     g_bRoundEnding = false;
-    // Reward stock, War Credits and half-kill progress carry through round transitions.
-    CreateTimer(1.0, Timer_ShowRoundDoctrineMenus, _, TIMER_FLAG_NO_MAPCHANGE);
+    g_bTacticalC4ActiveThisRound = false;
+    for (int client = 1; client <= MaxClients; client++)
+        g_bTacticalC4Issued[client] = false;
+    g_fRoundStartGameTime = GetGameTime();
+    // Progress carries through rounds. Show a one-time agent-change tip rather than opening the doctrine menu repeatedly.
+    CreateTimer(1.0, Timer_ShowAgentChangeHint, _, TIMER_FLAG_NO_MAPCHANGE);
 }
 
-public Action Timer_ShowRoundDoctrineMenus(Handle timer)
+public Action Timer_ShowAgentChangeHint(Handle timer)
 {
     for (int client = 1; client <= MaxClients; client++)
     {
-        if (!IsValidClient(client) || IsFakeClient(client))
+        if (!IsValidClient(client) || IsFakeClient(client) || g_bAgentHintShown[client])
             continue;
-        if (g_cvSkinAutoAssign.BoolValue)
-            AssignRoleFromPlayerSkin(client, false);
-        if (GetClientRole(client) != Role_None)
-            ShowDoctrineMenu(client, true);
+        PrintToChat(client, "\x04[MW2]\x01 Want a different role? Choose another agent/skin during buying time. The change applies next round without suicide.");
+        g_bAgentHintShown[client] = true;
     }
     return Plugin_Stop;
 }
@@ -2606,7 +3043,7 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
 
     if (g_bManagedBot[attacker] && g_iManagedBotRole[attacker] == Role_Pyro
         && GetClientTeam(attacker) != GetClientTeam(victim))
-        IgniteEntity(victim, 2.5);
+        IgniteEntity(victim, 4.5);
 
     // Role procs are hostile-only even on servers that enable friendly fire.
     if (GetClientTeam(attacker) == GetClientTeam(victim))
@@ -2623,16 +3060,12 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
     if (role == Role_Pyro && g_iDoctrine[attacker] == Doctrine_Support)
     {
         if (GetSupportTierForCredits(g_iWarCredits[attacker][role]) >= 1)
-            IgniteEntity(victim, 2.5);
+            IgniteEntity(victim, 4.5);
     }
     else if (role == Role_Sniper && g_iDoctrine[attacker] == Doctrine_Support)
     {
-        char weapon[32];
-        GetClientWeapon(attacker, weapon, sizeof(weapon));
-        if (IsSniperWeapon(weapon) && GetSupportTierForCredits(g_iWarCredits[attacker][role]) >= 3)
-        {
+        if (GetSupportTierForCredits(g_iWarCredits[attacker][role]) >= 3)
             MarkVSATContact(attacker, victim, 10.0);
-        }
     }
     else if (role == Role_Scout && g_iDoctrine[attacker] == Doctrine_Support)
     {
@@ -2643,14 +3076,14 @@ public void Event_PlayerHurt(Event event, const char[] name, bool dontBroadcast)
             MarkVSATContact(attacker, victim, 10.0);
     }
 
-    // Fat Scout: one small blast for the first damage event of each shotgun
-    // shot. The short dedupe window prevents one blast per pellet/victim.
-    if (role == Role_Heavy && g_iDoctrine[attacker] == Doctrine_Support)
+    // Fat Scout: one small blast for the first damage event of each firearm
+    // shot. The short dedupe window prevents one blast per pellet or target.
+    if (role == Role_Demoman && g_iDoctrine[attacker] == Doctrine_Support)
     {
         char eventWeapon[32];
         event.GetString("weapon", eventWeapon, sizeof(eventWeapon));
         if (GetSupportTierForCredits(g_iWarCredits[attacker][role]) >= 2
-            && IsShotgunWeapon(eventWeapon) && GetGameTime() - g_fLastHeavyShot[attacker] <= HEAVY_SHOT_WINDOW
+            && IsExplosiveRoundWeapon(eventWeapon) && GetGameTime() - g_fLastHeavyShot[attacker] <= HEAVY_SHOT_WINDOW
             && GetGameTime() - g_fLastHeavyBlast[attacker] >= HEAVY_BLAST_DEDUPE)
         {
             g_fLastHeavyBlast[attacker] = GetGameTime();
@@ -2672,8 +3105,9 @@ public void Event_WeaponFire(Event event, const char[] name, bool dontBroadcast)
         return;
 
     event.GetString("weapon", g_sLastWeapon[client], sizeof(g_sLastWeapon[]));
-    if (GetClientRole(client) == Role_Heavy && g_iDoctrine[client] == Doctrine_Support
-        && IsShotgunWeapon(g_sLastWeapon[client]))
+    if (GetClientRole(client) == Role_Demoman && g_iDoctrine[client] == Doctrine_Support
+        && GetSupportTierForCredits(g_iWarCredits[client][Role_Demoman]) >= 2
+        && IsExplosiveRoundWeapon(g_sLastWeapon[client]))
     {
         g_fLastHeavyShot[client] = GetGameTime();
     }
@@ -2695,6 +3129,31 @@ public Action Timer_ResetTrolldierAmmo(Handle timer, any userId)
     return Plugin_Stop;
 }
 
+public Action OnTraceAttack(int victim, int &attacker, int &inflictor, float &damage,
+    int &damagetype, int &ammotype, int hitbox, int hitgroup)
+{
+    if (!IsValidClient(victim) || damage <= 0.0 || hitgroup != 1)
+        return Plugin_Continue;
+
+    if (g_iDoctrine[victim] == Doctrine_Support
+        && GetClientRole(victim) == Role_Demoman
+        && GetSupportTierForCredits(g_iWarCredits[victim][Role_Demoman]) >= 3)
+    {
+        // Reduce the pre-multiplied headshot hit so its final damage is body-shot level.
+        damage *= 0.25;
+        return Plugin_Changed;
+    }
+    if (g_iDoctrine[victim] == Doctrine_Support
+        && GetClientRole(victim) == Role_Scout
+        && GetSupportTierForCredits(g_iWarCredits[victim][Role_Scout]) >= 3)
+    {
+        // Phoenix tier 3 is full headshot immunity.
+        damage = 0.0;
+        return Plugin_Changed;
+    }
+    return Plugin_Continue;
+}
+
 public Action OnTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype)
 {
     if (!IsValidClient(victim) || damage <= 0.0)
@@ -2709,7 +3168,8 @@ public Action OnTakeDamage(int victim, int &attacker, int &inflictor, float &dam
             damage = 0.0;
             return Plugin_Changed;
         }
-        if (role == Role_Demoman && (damagetype & DMG_FALL) != 0)
+        if (role == Role_Heavy && GetSupportTierForCredits(g_iWarCredits[victim][role]) >= 1
+            && (damagetype & (DMG_BURN | DMG_SLOWBURN)) != 0)
         {
             damage = 0.0;
             return Plugin_Changed;
@@ -2722,10 +3182,24 @@ public Action OnTakeDamage(int victim, int &attacker, int &inflictor, float &dam
         }
     }
 
-    if (g_iDoctrine[victim] == Doctrine_Support && HasEntProp(victim, Prop_Send, "m_ArmorValue")
+    if (g_bHeavyArmorCacheActive[victim])
+    {
+        damage *= 0.75; // Team-wide Heavy Armor Cache: 25% damage reduction.
+        changed = true;
+    }
+    bool arcticDemolitionCharge = g_iDoctrine[victim] == Doctrine_Support
+        && role == Role_Heavy
+        && GetSupportTierForCredits(g_iWarCredits[victim][role]) >= 3;
+    if (arcticDemolitionCharge)
+    {
+        damage *= 0.80;
+        changed = true;
+    }
+    if (!arcticDemolitionCharge && g_iDoctrine[victim] == Doctrine_Support
+        && HasEntProp(victim, Prop_Send, "m_ArmorValue")
         && GetEntProp(victim, Prop_Send, "m_ArmorValue") >= 50)
     {
-        damage *= (role == Role_Heavy && GetSupportTierForCredits(g_iWarCredits[victim][role]) >= 3) ? 0.70 : 0.85; // support armor is materially more effective
+        damage *= 0.85;
         changed = true;
     }
     if (IsValidClient(attacker) && attacker != victim
@@ -2785,6 +3259,11 @@ public Action Timer_SupportEffects(Handle timer)
     {
         if (!IsValidClient(client, true))
             continue;
+        if (g_fInvisibilityUntil[client] > 0.0 && now >= g_fInvisibilityUntil[client])
+        {
+            g_fInvisibilityUntil[client] = 0.0;
+            SetClientInvisible(client, false);
+        }
         if (g_iDoctrine[client] != Doctrine_Support)
         {
             int conventionalRole = GetClientRole(client);
@@ -2821,13 +3300,15 @@ public Action Timer_SupportEffects(Handle timer)
             if (now < g_fScoutRageUntil[client] && holdingSMG)
                 ApplyScoutRageWeaponEffects(client);
         }
-        else if (role == Role_Demoman)
+        else if (role == Role_Heavy)
         {
             int tier = GetSupportTierForCredits(g_iWarCredits[client][role]);
-            float multiplier = (tier >= 2) ? 1.10 : 1.0;
-            if (now < g_fSpeedBuffUntil[client])
-                multiplier = 1.30;
+            float multiplier = (tier >= 3) ? 1.20 : ((tier >= 2) ? 1.10 : 1.0);
             SetClientMoveMultiplier(client, multiplier);
+        }
+        else if (role == Role_Demoman)
+        {
+            SetClientMoveMultiplier(client, 1.0);
         }
         else if (role == Role_Medic)
         {
@@ -2842,14 +3323,14 @@ public Action Timer_SupportEffects(Handle timer)
                 g_fNextMedicAura[client] = now + 1.0;
             }
         }
-        else if (role == Role_Soldier || role == Role_Heavy || role == Role_Engineer)
+        else if (role == Role_Soldier || role == Role_Engineer)
         {
             if (now < g_fSpeedBuffUntil[client])
-                SetClientMoveMultiplier(client, role == Role_Heavy ? 1.20 : 1.15);
+                SetClientMoveMultiplier(client, 1.15);
             else if (role == Role_Engineer && GetSupportTierForCredits(g_iWarCredits[client][role]) >= 1)
                 SetClientMoveMultiplier(client, 1.0);
         }
-        if (g_fSpeedBuffUntil[client] <= now && role != Role_Scout && role != Role_Demoman
+        if (g_fSpeedBuffUntil[client] <= now && role != Role_Scout && role != Role_Demoman && role != Role_Heavy
             && !(role == Role_Medic && GetSupportTierForCredits(g_iWarCredits[client][role]) >= 3))
             SetClientMoveMultiplier(client, 1.0);
     }
@@ -2893,6 +3374,26 @@ bool IsSniperWeapon(const char[] weapon)
         || StrEqual(weapon, "weapon_sg550", false) || StrEqual(weapon, "sg550", false);
 }
 
+bool IsExplosiveRoundWeapon(const char[] weapon)
+{
+    if (weapon[0] == '\0')
+        return false;
+
+    // All firearms, including custom weapon plugins; exclude melee and explosives.
+    return !StrEqual(weapon, "knife", false)
+        && !StrEqual(weapon, "weapon_knife", false)
+        && !StrEqual(weapon, "hegrenade", false)
+        && !StrEqual(weapon, "weapon_hegrenade", false)
+        && !StrEqual(weapon, "flashbang", false)
+        && !StrEqual(weapon, "weapon_flashbang", false)
+        && !StrEqual(weapon, "smokegrenade", false)
+        && !StrEqual(weapon, "weapon_smokegrenade", false)
+        && !StrEqual(weapon, "c4", false)
+        && !StrEqual(weapon, "weapon_c4", false)
+        && !StrEqual(weapon, "world", false)
+        && !StrEqual(weapon, "worldspawn", false);
+}
+
 bool IsRifleWeapon(const char[] weapon)
 {
     return StrEqual(weapon, "weapon_m4a1", false) || StrEqual(weapon, "m4a1", false)
@@ -2902,7 +3403,9 @@ bool IsRifleWeapon(const char[] weapon)
         || StrEqual(weapon, "weapon_famas", false) || StrEqual(weapon, "famas", false)
         || StrEqual(weapon, "weapon_galil", false) || StrEqual(weapon, "galil", false)
         || StrEqual(weapon, "weapon_g3sg1", false) || StrEqual(weapon, "g3sg1", false)
-        || StrEqual(weapon, "weapon_sg550", false) || StrEqual(weapon, "sg550", false);
+        || StrEqual(weapon, "weapon_sg550", false) || StrEqual(weapon, "sg550", false)
+        || StrEqual(weapon, "weapon_awp", false) || StrEqual(weapon, "awp", false)
+        || StrEqual(weapon, "weapon_scout", false) || StrEqual(weapon, "scout", false);
 }
 
 void PrintToChatTeam(int sender, const char[] message, any ...)
@@ -2947,10 +3450,10 @@ void GetRolePlayerModel(int role, char[] model, int maxlen)
 {
     switch (role)
     {
-        case Role_Soldier: strcopy(model, maxlen, "models/player/ct_gign.mdl");
+        case Role_Soldier: strcopy(model, maxlen, "models/player/ct_urban.mdl");
         case Role_Pyro: strcopy(model, maxlen, "models/player/ct_gsg9.mdl");
         case Role_Sniper: strcopy(model, maxlen, "models/player/ct_sas.mdl");
-        case Role_Medic: strcopy(model, maxlen, "models/player/ct_urban.mdl");
+        case Role_Medic: strcopy(model, maxlen, "models/player/ct_gign.mdl");
         case Role_Heavy: strcopy(model, maxlen, "models/player/t_arctic.mdl");
         case Role_Demoman: strcopy(model, maxlen, "models/player/t_guerilla.mdl");
         case Role_Engineer: strcopy(model, maxlen, "models/player/t_leet.mdl");
@@ -2987,7 +3490,10 @@ bool AssignRoleFromPlayerSkin(int client, bool announce)
         GetRoleName(detected, roleName, sizeof(roleName));
         PrintToChat(client, "\x04[MW2]\x01 Skin detected: %s (%s).", roleName, model);
         if (changed)
-            PrintToChat(client, "\x04[MW2]\x01 Your role changed with your skin. Choose Conventional or Support with !doctrine.");
+        {
+            g_bAgentHintShown[client] = true;
+            PrintToChat(client, "\x04[MW2]\x01 Agent changed. Your role is now %s; select a doctrine with !doctrine if prompted.", roleName);
+        }
     }
     return true;
 }
@@ -3080,9 +3586,14 @@ void PrecacheMW2Models()
 {
     g_cvAPCModel.GetString(g_sAPCModel, sizeof(g_sAPCModel));
     g_cvSentryModel.GetString(g_sSentryModel, sizeof(g_sSentryModel));
+    g_cvTurretModel.GetString(g_sTurretModel, sizeof(g_sTurretModel));
     g_cvDispenserModel.GetString(g_sDispenserModel, sizeof(g_sDispenserModel));
     g_cvChopperModel.GetString(g_sChopperModel, sizeof(g_sChopperModel));
     g_cvGunshipModel.GetString(g_sGunshipModel, sizeof(g_sGunshipModel));
+    g_cvDropshipModel.GetString(g_sDropshipModel, sizeof(g_sDropshipModel));
+    g_cvBarrelModel.GetString(g_sBarrelModel, sizeof(g_sBarrelModel));
+    g_cvCombineSMGModel.GetString(g_sCombineSMGModel, sizeof(g_sCombineSMGModel));
+    g_cvCombineShotgunModel.GetString(g_sCombineShotgunModel, sizeof(g_sCombineShotgunModel));
     g_cvRocketModel.GetString(g_sRocketModel, sizeof(g_sRocketModel));
     g_cvGrenadeModel.GetString(g_sGrenadeModel, sizeof(g_sGrenadeModel));
 
@@ -3096,7 +3607,15 @@ void PrecacheMW2Models()
     }
 
     g_iAPCModelIndex = PrecacheMW2ModelPath(g_sAPCModel, "APC");
-    g_iSentryModelIndex = PrecacheMW2ModelPath(g_sSentryModel, "Engineer sentry");
+    g_iSentryModelIndex = PrecacheMW2ModelPath(g_sSentryModel, "TF2 Level 3 Engineer sentry");
+    g_iTurretModelIndex = PrecacheMW2ModelPath(g_sTurretModel, "Basic Engineer field turret");
+    if (g_iTurretModelIndex <= 0 && g_iSentryModelIndex > 0)
+    {
+        strcopy(g_sTurretModel, sizeof(g_sTurretModel), g_sSentryModel);
+        g_cvTurretModel.SetString(g_sTurretModel);
+        g_iTurretModelIndex = g_iSentryModelIndex;
+        LogMessage("[CSS-MW2] HL2 floor turret unavailable; using the local TF2 sentry model for the basic field turret.");
+    }
     g_bTF2SentryModelActive = (g_iSentryModelIndex > 0
         && StrEqual(g_sSentryModel, "models/buildables/sentry3.mdl", false));
     if (g_iSentryModelIndex <= 0)
@@ -3106,15 +3625,35 @@ void PrecacheMW2Models()
         g_iSentryModelIndex = PrecacheMW2ModelPath(g_sSentryModel, "Fallback Engineer floor turret");
         g_bTF2SentryModelActive = false;
     }
+    if (g_iSentryModelIndex <= 0)
+        LogError("[CSS-MW2] Level 3 sentry model unavailable: %s; check MDL/VVD/VTX/PHY and materials.", g_sSentryModel);
+    if (g_iTurretModelIndex <= 0)
+        LogError("[CSS-MW2] Basic field turret model unavailable: %s; check MDL/VVD/VTX/PHY files.", g_sTurretModel);
     g_iDispenserModelIndex = PrecacheMW2ModelPath(g_sDispenserModel, "TF2 Engineer dispenser");
     g_iChopperModelIndex = PrecacheMW2ModelPath(g_sChopperModel, "Combine Helicopter");
     g_iGunshipModelIndex = PrecacheMW2ModelPath(g_sGunshipModel, "Combine Gunship");
+    g_iDropshipModelIndex = PrecacheMW2ModelPath(g_sDropshipModel, "Combine Dropship");
+    g_iBarrelModelIndex = PrecacheMW2ModelPath(g_sBarrelModel, "HL2 explosive barrel");
+    g_iCombineSMGModelIndex = PrecacheMW2ModelPath(g_sCombineSMGModel, "Combine SMG soldier");
+    g_iCombineShotgunModelIndex = PrecacheMW2ModelPath(g_sCombineShotgunModel, "Combine shotgun soldier");
     g_iRocketModelIndex = PrecacheMW2ModelPath(g_sRocketModel, "HL2 RPG missile");
     g_iGrenadeModelIndex = PrecacheMW2ModelPath(g_sGrenadeModel, "HL2 grenade");
+    // The stock CS:S grenade world model is a recognizable fallback for missing HL2 missile/grenade assets.
+    if (g_iRocketModelIndex <= 0 && FileExists("models/w_hegrenade.mdl", true))
+    {
+        strcopy(g_sRocketModel, sizeof(g_sRocketModel), "models/w_hegrenade.mdl");
+        g_iRocketModelIndex = PrecacheMW2ModelPath(g_sRocketModel, "CS:S grenade fallback for rocket payloads");
+    }
+    if (g_iGrenadeModelIndex <= 0 && FileExists("models/w_hegrenade.mdl", true))
+    {
+        strcopy(g_sGrenadeModel, sizeof(g_sGrenadeModel), "models/w_hegrenade.mdl");
+        g_iGrenadeModelIndex = PrecacheMW2ModelPath(g_sGrenadeModel, "CS:S grenade fallback for bomber payloads");
+    }
 
-    LogMessage("[CSS-MW2] Models ready: APC=%d sentry=%d TF2Sentry=%d dispenser=%d chopper=%d gunship=%d rocket=%d grenade=%d.",
-        g_iAPCModelIndex, g_iSentryModelIndex, g_bTF2SentryModelActive,
-        g_iDispenserModelIndex, g_iChopperModelIndex, g_iGunshipModelIndex, g_iRocketModelIndex, g_iGrenadeModelIndex);
+    LogMessage("[CSS-MW2] Models ready: APC=%d sentry=%d field=%d dispenser=%d chopper=%d gunship=%d dropship=%d barrel=%d CombineSMG=%d CombineShotgun=%d rocket=%d grenade=%d.",
+        g_iAPCModelIndex, g_iSentryModelIndex, g_iTurretModelIndex, g_iDispenserModelIndex,
+        g_iChopperModelIndex, g_iGunshipModelIndex, g_iDropshipModelIndex, g_iBarrelModelIndex,
+        g_iCombineSMGModelIndex, g_iCombineShotgunModelIndex, g_iRocketModelIndex, g_iGrenadeModelIndex);
 }
 
 // -----------------------------------------------------------------------------
@@ -3129,6 +3668,13 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
         return -1;
 
     DispatchKeyValue(entity, "model", modelPath);
+    char originText[96], angleText[96];
+    Format(originText, sizeof(originText), "%.1f %.1f %.1f", origin[0], origin[1], origin[2]);
+    Format(angleText, sizeof(angleText), "%.1f %.1f %.1f", angles[0], angles[1], angles[2]);
+    DispatchKeyValue(entity, "origin", originText);
+    DispatchKeyValue(entity, "angles", angleText);
+    if (type == Asset_Sentry && StrEqual(modelPath, "models/buildables/sentry3.mdl", false))
+        DispatchKeyValue(entity, "DefaultAnim", "idle_off");
     DispatchKeyValue(entity, "solid", "2"); // SOLID_BBOX: bullet hit registration uses StudioModel bounds; no .phy required
     char healthValue[16];
     Format(healthValue, sizeof(healthValue), "%.0f", health);
@@ -3151,6 +3697,10 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
     TeleportEntity(entity, origin, angles, NULL_VECTOR);
     SetEntityRenderMode(entity, RENDER_TRANSCOLOR);
     SetManagedAssetTint(entity, team);
+    if (type == Asset_Rocket)
+        SetEntityRenderColor(entity, 255, 166, 42, 255);
+    else if (type == Asset_Grenade)
+        SetEntityRenderColor(entity, 255, 205, 80, 255);
 
     if (HasEntProp(entity, Prop_Data, "m_takedamage"))
         SetEntProp(entity, Prop_Data, "m_takedamage", 2);
@@ -3167,26 +3717,34 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
         g_fManagedAssetHealth[entity] = health;
         g_fManagedAssetExpires[entity] = GetGameTime() + lifetime;
         g_fManagedAssetNextThink[entity] = GetGameTime();
-        g_fManagedAssetNextAttack[entity] = GetGameTime() + 0.8;
+        g_fManagedAssetNextAttack[entity] = GetGameTime() + ((type == Asset_APC) ? 0.08 : 0.8);
         g_fManagedAssetNextTargetScan[entity] = GetGameTime();
         g_iManagedAssetSentryLevel[entity] = 0;
         g_iManagedAssetSentryShellAmmo[entity] = 0;
         g_iManagedAssetSentryRocketAmmo[entity] = 0;
         g_fManagedAssetSentryNextRocket[entity] = 0.0;
         g_fManagedAssetSentryNextService[entity] = 0.0;
+        g_iManagedAssetSentryTarget[entity] = 0;
+        g_bManagedAssetTF2SentryVisual[entity] = (type == Asset_Sentry && StrEqual(modelPath, "models/buildables/sentry3.mdl", false));
+        g_bManagedAssetAnimationWarned[entity] = false;
+        g_iManagedAssetSentryAnimation[entity] = -1;
+        g_bManagedAssetSentryRocketPayload[entity] = false;
         g_fManagedAssetSentryBaseYaw[entity] = angles[1];
         g_fManagedAssetSentryYaw[entity] = angles[1];
         g_fManagedAssetSentryPitch[entity] = 0.0;
         g_iManagedAssetSentrySweepDirection[entity] = 1;
         g_fManagedAssetHuntUntil[entity] = 0.0;
         g_fManagedAssetStuckSince[entity] = 0.0;
+        g_bManagedAPCDropping[entity] = false;
+        for (int axis = 0; axis < 3; axis++)
+            g_vManagedAPCLanding[entity][axis] = origin[axis];
         g_bManagedAssetAttackStarted[entity] = false;
         g_bManagedAssetIncendiary[entity] = false;
         g_iManagedAssetAttackMode[entity] = AirAttack_None;
         g_iManagedAssetPayloadCount[entity] = 0;
         g_fManagedAssetDamage[entity] = (type == Asset_APC || type == Asset_Sentry) ? g_cvAPCFireDamage.FloatValue : g_cvAirPayloadDamage.FloatValue;
         g_fManagedAssetRadius[entity] = (type == Asset_APC || type == Asset_Sentry) ? g_cvAPCRange.FloatValue : g_cvAirPayloadRadius.FloatValue;
-        g_fManagedAssetAttackInterval[entity] = (type == Asset_APC || type == Asset_Sentry) ? 0.28 : 0.50;
+        g_fManagedAssetAttackInterval[entity] = (type == Asset_APC) ? 0.12 : ((type == Asset_Sentry) ? 0.28 : 0.50);
         for (int axis = 0; axis < 3; axis++)
         {
             g_vManagedAssetTarget[entity][axis] = origin[axis];
@@ -3199,11 +3757,24 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
 
 void SetTF2SentryAnimation(int entity, const char[] sequence)
 {
-    if (!g_bTF2SentryModelActive || entity <= MaxClients || !IsValidEntity(entity))
+    // The imported TF2 firing sequences contain unstable full-prop motion in CS:S.
+    // Keep the stable idle pose; scripted hitscan, sound and tracers show firing.
+    if (entity <= MaxClients || entity >= MW2_MAX_ASSET_ENTS
+        || !g_bManagedAssetTF2SentryVisual[entity] || !IsValidEntity(entity)
+        || !StrEqual(sequence, "idle_off", false))
+        return;
+    if (g_iManagedAssetSentryAnimation[entity] == SENTRY_ANIM_IDLE)
         return;
 
-    SetVariantString(sequence);
-    AcceptEntityInput(entity, "SetAnimation");
+    SetVariantString("idle_off");
+    bool accepted = AcceptEntityInput(entity, "SetAnimation");
+    if (!accepted && !g_bManagedAssetAnimationWarned[entity])
+    {
+        LogError("[CSS-MW2] Entity %d rejected sentry SetAnimation input 'idle_off'. Check models/buildables/sentry3.mdl.", entity);
+        g_bManagedAssetAnimationWarned[entity] = true;
+    }
+    if (accepted)
+        g_iManagedAssetSentryAnimation[entity] = SENTRY_ANIM_IDLE;
 }
 
 void SetManagedAssetTint(int entity, int team)
@@ -3320,10 +3891,19 @@ void RemoveManagedAsset(int entity)
     g_iManagedAssetType[entity] = Asset_None;
     g_fManagedAssetHuntUntil[entity] = 0.0;
     g_fManagedAssetNextTargetScan[entity] = 0.0;
+    g_bManagedAPCDropping[entity] = false;
+    g_bManagedAPCJumping[entity] = false;
+    g_fManagedAPCJumpStartTime[entity] = 0.0;
+    g_fManagedAPCJumpHeight[entity] = 0.0;
     g_iManagedAssetSentryLevel[entity] = 0;
+    g_iManagedAssetSentryTarget[entity] = 0;
+    g_bManagedAssetTF2SentryVisual[entity] = false;
+    g_bManagedAssetAnimationWarned[entity] = false;
     g_iManagedAssetSentryShellAmmo[entity] = 0;
     g_iManagedAssetSentryRocketAmmo[entity] = 0;
     g_fManagedAssetSentryNextService[entity] = 0.0;
+    g_iManagedAssetSentryAnimation[entity] = -1;
+    g_bManagedAssetSentryRocketPayload[entity] = false;
     if (IsValidEntity(entity))
         RemoveEntity(entity);
 }
@@ -3390,56 +3970,198 @@ bool FindTeamSpawnRoomAnchor(int team, float spawn[3], float spawnAngles[3])
     return found;
 }
 
+// Keep collision/navigation bounds separate from the model's studio hitboxes.
+// This compact hull represents the crate-sized APC body used by the scripted controller.
+void GetAPCCollisionHull(float mins[3], float maxs[3])
+{
+    mins[0] = -22.0;
+    mins[1] = -14.0;
+    mins[2] = 0.0;
+    maxs[0] = 22.0;
+    maxs[1] = 14.0;
+    maxs[2] = 36.0;
+}
+
+bool TryStartAPCJump(int entity, const float origin[3], const float direction[3], float now)
+{
+    float jumpHeight = g_cvAPCJumpHeight.FloatValue;
+    float jumpDistance = g_cvAPCJumpDistance.FloatValue;
+    static const float jumpTurnOffsets[9] =
+    {
+        0.0, 0.349066, -0.349066, 0.785398, -0.785398,
+        1.22173, -1.22173, 1.74533, -1.74533
+    };
+
+    for (int attempt = 0; attempt < sizeof(jumpTurnOffsets); attempt++)
+    {
+        float yaw = jumpTurnOffsets[attempt];
+        float dir[3], raisedStart[3], raisedFinish[3];
+        dir[0] = direction[0] * Cosine(yaw) - direction[1] * Sine(yaw);
+        dir[1] = direction[0] * Sine(yaw) + direction[1] * Cosine(yaw);
+        dir[2] = 0.0;
+        NormalizeVector(dir, dir);
+
+        for (int axis = 0; axis < 3; axis++)
+        {
+            raisedStart[axis] = origin[axis];
+            raisedFinish[axis] = origin[axis] + dir[axis] * jumpDistance;
+        }
+        raisedStart[2] += jumpHeight;
+        raisedFinish[2] += jumpHeight;
+
+        // Check the vertical lift and the elevated travel segment before starting the arc.
+        if (!APCStepIsClear(entity, origin, raisedStart)
+            || !APCStepIsClear(entity, raisedStart, raisedFinish))
+            continue;
+
+        float floorStart[3], floorEnd[3], normal[3], landed[3];
+        floorStart[0] = raisedFinish[0];
+        floorStart[1] = raisedFinish[1];
+        floorStart[2] = raisedFinish[2] + 96.0;
+        floorEnd[0] = raisedFinish[0];
+        floorEnd[1] = raisedFinish[1];
+        floorEnd[2] = origin[2] - 96.0;
+        Handle floorTrace = TR_TraceRayFilterEx(floorStart, floorEnd, MASK_SOLID,
+            RayType_EndPoint, TraceFilter_APCPath, entity);
+        bool floorFound = floorTrace != INVALID_HANDLE && TR_DidHit(floorTrace);
+        if (floorFound)
+        {
+            TR_GetPlaneNormal(floorTrace, normal);
+            TR_GetEndPosition(landed, floorTrace);
+        }
+        if (floorTrace != INVALID_HANDLE)
+            delete floorTrace;
+        if (!floorFound || normal[2] < 0.60)
+            continue;
+
+        landed[2] += 4.0;
+        if (!APCStepIsClear(entity, landed, landed))
+            continue;
+
+        float jumpAngles[3];
+        GetVectorAngles(dir, jumpAngles);
+        jumpAngles[0] = 0.0;
+        jumpAngles[2] = 0.0;
+        for (int axis = 0; axis < 3; axis++)
+        {
+            g_vManagedAPCJumpStart[entity][axis] = origin[axis];
+            g_vManagedAPCJumpEnd[entity][axis] = landed[axis];
+            g_vManagedAPCJumpAngles[entity][axis] = jumpAngles[axis];
+        }
+        g_fManagedAPCJumpStartTime[entity] = now;
+        g_fManagedAPCJumpHeight[entity] = jumpHeight;
+        g_bManagedAPCJumping[entity] = true;
+        g_fManagedAssetStuckSince[entity] = 0.0;
+        return true;
+    }
+    return false;
+}
+
+bool FindOpenAPCSpawn(int team, float spawn[3], float spawnAngles[3])
+{
+    float anchor[3], anchorAngles[3];
+    if (!FindTeamSpawnRoomAnchor(team, anchor, anchorAngles)) return false;
+    static const float rings[5] = {0.0, 128.0, 224.0, 320.0, 416.0};
+    float bestScore = -999999.0;
+    bool found = false;
+    for (int ring = 0; ring < sizeof(rings); ring++)
+    {
+        int steps = ring == 0 ? 1 : 12;
+        for (int k = 0; k < steps; k++)
+        {
+            float radians = float(k) * (6.283185 / float(steps));
+            float candidate[3], rayStart[3], rayEnd[3];
+            candidate[0] = anchor[0] + Cosine(radians) * rings[ring];
+            candidate[1] = anchor[1] + Sine(radians) * rings[ring];
+            candidate[2] = anchor[2];
+            rayStart[0] = candidate[0]; rayStart[1] = candidate[1]; rayStart[2] = anchor[2] + 300.0;
+            rayEnd[0] = candidate[0]; rayEnd[1] = candidate[1]; rayEnd[2] = anchor[2] - 520.0;
+            Handle floorTrace = TR_TraceRayFilterEx(rayStart, rayEnd, MASK_SOLID, RayType_EndPoint, TraceFilter_APCPath, -1);
+            bool groundFound = floorTrace != INVALID_HANDLE && TR_DidHit(floorTrace);
+            if (groundFound)
+            {
+                float hit[3]; TR_GetEndPosition(hit, floorTrace); candidate[2] = hit[2] + 5.0;
+            }
+            if (floorTrace != INVALID_HANDLE) delete floorTrace;
+            if (!groundFound) continue;
+            // Match the compact visual with a separate navigation hull.
+            float mins[3], maxs[3];
+            GetAPCCollisionHull(mins, maxs);
+            Handle atPoint = TR_TraceHullFilterEx(candidate, candidate, mins, maxs, MASK_SOLID, TraceFilter_APCPath, -1);
+            bool clear = atPoint != INVALID_HANDLE && !TR_DidHit(atPoint) && !TR_StartSolid(atPoint);
+            if (atPoint != INVALID_HANDLE) delete atPoint;
+            if (!clear) continue;
+            int open = 0;
+            for (int direction = 0; direction < 8; direction++)
+            {
+                float angle = float(direction) * (6.283185 / 8.0), end[3];
+                end[0] = candidate[0] + Cosine(angle) * 160.0;
+                end[1] = candidate[1] + Sine(angle) * 160.0;
+                end[2] = candidate[2];
+                Handle probe = TR_TraceHullFilterEx(candidate, end, mins, maxs, MASK_SOLID, TraceFilter_APCPath, -1);
+                if (probe != INVALID_HANDLE && !TR_DidHit(probe) && !TR_StartSolid(probe)) open++;
+                if (probe != INVALID_HANDLE) delete probe;
+            }
+            float score = float(open) * 1000.0 - rings[ring];
+            if (score > bestScore)
+            {
+                bestScore = score;
+                for (int axis = 0; axis < 3; axis++) spawn[axis] = candidate[axis];
+                spawnAngles[0] = 0.0; spawnAngles[1] = anchorAngles[1]; spawnAngles[2] = 0.0;
+                found = true;
+            }
+        }
+    }
+    return found;
+}
+
 bool StartAPCConvoy(int owner, const float target[3], bool supportCall)
 {
     if (!IsValidClient(owner, true))
         return false;
     if (g_iAPCModelIndex <= 0)
     {
-        PrintToChat(owner, "\x04[MW2]\x01 APC model is missing. Install models/props_vehicles/apc001.mdl on the server and clients first.");
+        PrintToChat(owner, "\x04[MW2]\x01 APC model is missing. Check the configured CS:S Militia van model path on the server and clients.");
         return false;
     }
 
     float spawn[3], angles[3];
-    if (!FindTeamSpawnRoomAnchor(GetClientTeam(owner), spawn, angles))
+    if (!FindOpenAPCSpawn(GetClientTeam(owner), spawn, angles))
     {
-        PrintToChat(owner, "\x04[MW2]\x01 No team spawn entity was found; cannot deploy an APC on this map.");
+        PrintToChat(owner, "\x04[MW2]\x01 No clear APC deployment area found near team spawn; call-in returned.");
         return false;
     }
-    float groundStart[3], groundEnd[3];
-    for (int axis = 0; axis < 3; axis++)
-    {
-        groundStart[axis] = spawn[axis];
-        groundEnd[axis] = spawn[axis];
-    }
-    groundStart[2] += 160.0;
-    groundEnd[2] -= 420.0;
-    Handle spawnTrace = TR_TraceRayFilterEx(groundStart, groundEnd, MASK_SOLID, RayType_EndPoint, TraceFilter_APCPath, -1);
-    if (spawnTrace != INVALID_HANDLE)
-    {
-        if (TR_DidHit(spawnTrace))
-        {
-            float ground[3];
-            TR_GetEndPosition(ground, spawnTrace);
-            spawn[2] = ground[2] + 12.0;
-        }
-        delete spawnTrace;
-    }
+    // Stage the vehicle above a known clear landing point. It descends under script control,
+    // then starts its ground route; this avoids a prop being initialized inside the floor.
+    float airSpawn[3];
+    airSpawn[0] = spawn[0];
+    airSpawn[1] = spawn[1];
+    airSpawn[2] = spawn[2] + 720.0;
     int apc = CreateManagedModelAsset(g_sAPCModel, Asset_APC, GetClientUserId(owner), GetClientTeam(owner),
-        spawn, angles, g_cvAPCHealth.FloatValue, g_cvAPCLifetime.FloatValue);
+        airSpawn, angles, g_cvAPCHealth.FloatValue, g_cvAPCLifetime.FloatValue);
     if (apc <= MaxClients || apc >= MW2_MAX_ASSET_ENTS || !IsValidEntity(apc))
     {
         PrintToChat(owner, "\x04[MW2]\x01 APC creation failed. Check model collision data and server console errors.");
         return false;
     }
+    float modelScale = g_cvAPCModelScale.FloatValue;
+    if (modelScale < 0.15) modelScale = 0.15;
+    if (modelScale > 1.0) modelScale = 1.0;
     if (HasEntProp(apc, Prop_Send, "m_flModelScale"))
-        SetEntPropFloat(apc, Prop_Send, "m_flModelScale", 0.70);
+        SetEntPropFloat(apc, Prop_Send, "m_flModelScale", modelScale);
+    float apcMins[3], apcMaxs[3];
+    GetAPCCollisionHull(apcMins, apcMaxs);
+    if (HasEntProp(apc, Prop_Data, "m_vecMins")) SetEntPropVector(apc, Prop_Data, "m_vecMins", apcMins);
+    if (HasEntProp(apc, Prop_Data, "m_vecMaxs")) SetEntPropVector(apc, Prop_Data, "m_vecMaxs", apcMaxs);
+    g_bManagedAPCDropping[apc] = true;
+    for (int axis = 0; axis < 3; axis++)
+        g_vManagedAPCLanding[apc][axis] = spawn[axis];
     for (int axis = 0; axis < 3; axis++)
     {
         g_vManagedAssetTarget[apc][axis] = target[axis];
         g_vManagedAssetHomeTarget[apc][axis] = target[axis];
     }
-    g_fManagedAssetNextTargetScan[apc] = GetGameTime() + 0.5;
+    g_fManagedAssetNextTargetScan[apc] = GetGameTime() + 0.05;
     g_fManagedAssetStuckSince[apc] = 0.0;
     g_fManagedAssetNextThink[apc] = GetGameTime();
     PrintToChatAll("\x04[MW2]\x03 %N\x01 deployed an APC convoy. It is moving from team spawn to the marked defensive position!", owner);
@@ -3457,9 +4179,9 @@ public bool TraceFilter_APCPath(int entity, int contentsMask, any data)
 
 bool APCStepIsClear(int entity, const float start[3], const float finish[3])
 {
-    // Compact travel hull, independent of the larger APC StudioModel bullet-hit bounds.
-    float mins[3] = {-22.0, -17.0, 4.0};
-    float maxs[3] = {22.0, 17.0, 44.0};
+    // Small van-sized chassis clearance envelope, deliberately independent of model hitboxes.
+    float mins[3], maxs[3];
+    GetAPCCollisionHull(mins, maxs);
     Handle trace = TR_TraceHullFilterEx(start, finish, mins, maxs, MASK_SOLID, TraceFilter_APCPath, entity);
     if (trace == INVALID_HANDLE)
         return false;
@@ -3526,10 +4248,10 @@ void UpdateAPCSkeletonPursuit(int entity, const float origin[3], float now)
 {
     if (now < g_fManagedAssetNextTargetScan[entity])
         return;
-    g_fManagedAssetNextTargetScan[entity] = now + 0.65;
+    g_fManagedAssetNextTargetScan[entity] = now + 0.10;
 
     float enemyPoint[3];
-    if (FindNearestVehicleEnemy(g_iManagedAssetTeam[entity], origin, 620.0, enemyPoint))
+    if (FindNearestVehicleEnemy(g_iManagedAssetTeam[entity], origin, g_cvAPCRange.FloatValue, enemyPoint))
     {
         for (int axis = 0; axis < 3; axis++)
             g_vManagedAssetTarget[entity][axis] = enemyPoint[axis];
@@ -3598,6 +4320,48 @@ void TickAPC(int entity, float now)
 {
     float origin[3];
     GetEntPropVector(entity, Prop_Data, "m_vecOrigin", origin);
+    if (g_bManagedAPCDropping[entity])
+    {
+        float landing[3];
+        for (int axis = 0; axis < 3; axis++)
+            landing[axis] = g_vManagedAPCLanding[entity][axis];
+        float stepDown = 950.0 * APC_MOVE_INTERVAL;
+        if (origin[2] - landing[2] > stepDown)
+        {
+            origin[2] -= stepDown;
+            TeleportEntity(entity, origin, NULL_VECTOR, NULL_VECTOR);
+            return;
+        }
+        origin[2] = landing[2];
+        TeleportEntity(entity, origin, NULL_VECTOR, NULL_VECTOR);
+        g_bManagedAPCDropping[entity] = false;
+        g_fManagedAssetStuckSince[entity] = 0.0;
+        PrintToChatAll("\x04[MW2]\x03 An APC has landed and is joining the fight!");
+        return;
+    }
+    if (g_bManagedAPCJumping[entity])
+    {
+        float duration = g_cvAPCJumpDuration.FloatValue;
+        float progress = (now - g_fManagedAPCJumpStartTime[entity]) / duration;
+        if (progress >= 1.0)
+        {
+            float landed[3];
+            for (int axis = 0; axis < 3; axis++)
+                landed[axis] = g_vManagedAPCJumpEnd[entity][axis];
+            TeleportEntity(entity, landed, g_vManagedAPCJumpAngles[entity], NULL_VECTOR);
+            g_bManagedAPCJumping[entity] = false;
+            g_fManagedAssetStuckSince[entity] = 0.0;
+            return;
+        }
+        if (progress < 0.0) progress = 0.0;
+        float jumpPosition[3];
+        for (int axis = 0; axis < 3; axis++)
+            jumpPosition[axis] = g_vManagedAPCJumpStart[entity][axis]
+                + (g_vManagedAPCJumpEnd[entity][axis] - g_vManagedAPCJumpStart[entity][axis]) * progress;
+        jumpPosition[2] += Sine(progress * 3.14159265) * g_fManagedAPCJumpHeight[entity];
+        TeleportEntity(entity, jumpPosition, g_vManagedAPCJumpAngles[entity], NULL_VECTOR);
+        return;
+    }
     UpdateAPCSkeletonPursuit(entity, origin, now);
     if (now >= g_fManagedAssetNextAttack[entity])
         FireAPCTurret(entity, origin, now);
@@ -3611,7 +4375,7 @@ void TickAPC(int entity, float now)
     if (distance > 100.0 && now < g_fManagedAssetExpires[entity] - 0.1)
     {
         NormalizeVector(delta, delta);
-        static const float turnOffsets[5] = {0.0, 0.610865, -0.610865, 1.22173, -1.22173};
+        static const float turnOffsets[13] = {0.0, 0.349066, -0.349066, 0.785398, -0.785398, 1.22173, -1.22173, 1.74533, -1.74533, 2.26893, -2.26893, 2.79253, -2.79253};
         bool moved = false;
         float step = g_cvAPCSpeed.FloatValue * APC_MOVE_INTERVAL;
         if (step > distance) step = distance;
@@ -3650,73 +4414,55 @@ void TickAPC(int entity, float now)
             moved = true;
             break;
         }
-        if (!moved)
-        {
-            // Simulated short jump: try stepping over low cover/crates in the
-            // same direction before declaring the route blocked.
-            static const float jumpHeights[3] = {28.0, 44.0, 60.0};
-            for (int jump = 0; jump < sizeof(jumpHeights) && !moved; jump++)
-            {
-                for (int attempt = 0; attempt < sizeof(turnOffsets) && !moved; attempt++)
-                {
-                    float yaw = turnOffsets[attempt];
-                    float dir[3], raisedStart[3], raisedFinish[3];
-                    dir[0] = delta[0] * Cosine(yaw) - delta[1] * Sine(yaw);
-                    dir[1] = delta[0] * Sine(yaw) + delta[1] * Cosine(yaw);
-                    dir[2] = 0.0;
-                    for (int axis = 0; axis < 3; axis++)
-                    {
-                        raisedStart[axis] = origin[axis];
-                        raisedFinish[axis] = origin[axis] + dir[axis] * step;
-                    }
-                    raisedStart[2] += jumpHeights[jump];
-                    raisedFinish[2] += jumpHeights[jump];
-                    // The chassis must be able to rise vertically before it can
-                    // traverse the obstacle at the elevated height.
-                    if (!APCStepIsClear(entity, origin, raisedStart)
-                        || !APCStepIsClear(entity, raisedStart, raisedFinish))
-                        continue;
-
-                    float floorStart[3], floorEnd[3], normal[3], landed[3];
-                    floorStart[0] = raisedFinish[0]; floorStart[1] = raisedFinish[1]; floorStart[2] = raisedFinish[2] + 90.0;
-                    floorEnd[0] = raisedFinish[0]; floorEnd[1] = raisedFinish[1]; floorEnd[2] = origin[2] - 80.0;
-                    Handle floorTrace = TR_TraceRayFilterEx(floorStart, floorEnd, MASK_SOLID, RayType_EndPoint, TraceFilter_APCPath, entity);
-                    bool floorFound = floorTrace != INVALID_HANDLE && TR_DidHit(floorTrace);
-                    if (floorFound)
-                    {
-                        TR_GetPlaneNormal(floorTrace, normal);
-                        TR_GetEndPosition(landed, floorTrace);
-                    }
-                    if (floorTrace != INVALID_HANDLE)
-                        delete floorTrace;
-                    if (!floorFound || normal[2] < 0.60)
-                        continue;
-                    landed[2] += 7.0;
-                    if (!APCStepIsClear(entity, landed, landed))
-                        continue;
-                    float jumpAngles[3];
-                    GetVectorAngles(dir, jumpAngles);
-                    TeleportEntity(entity, landed, jumpAngles, NULL_VECTOR);
-                    g_fManagedAssetStuckSince[entity] = 0.0;
-                    moved = true;
-                }
-            }
-        }
+        if (!moved && TryStartAPCJump(entity, origin, delta, now))
+            return;
         if (!moved)
         {
             if (g_fManagedAssetStuckSince[entity] <= 0.0)
                 g_fManagedAssetStuckSince[entity] = now;
-            else if (now - g_fManagedAssetStuckSince[entity] >= 18.0)
+            else if (now - g_fManagedAssetStuckSince[entity] >= 1.25)
             {
-                // SourceMod does not expose CSS:DM preset-spawn navigation or a full navmesh route query. Stop at
-                // the last reachable location and let the APC guard from there.
+                // Try a lateral escape before abandoning the convoy route.
+                bool recovered = false;
+                static const float escapeAngles[8] = {0.785398, -0.785398, 1.570796, -1.570796, 2.356194, -2.356194, 3.141593, 0.0};
+                for (int escape = 0; escape < sizeof(escapeAngles) && !recovered; escape++)
+                {
+                    float direction[3], candidate[3];
+                    direction[0] = delta[0] * Cosine(escapeAngles[escape]) - delta[1] * Sine(escapeAngles[escape]);
+                    direction[1] = delta[0] * Sine(escapeAngles[escape]) + delta[1] * Cosine(escapeAngles[escape]);
+                    direction[2] = 0.0;
+                    candidate[0] = origin[0] + direction[0] * 128.0;
+                    candidate[1] = origin[1] + direction[1] * 128.0;
+                    candidate[2] = origin[2];
+                    if (!APCStepIsClear(entity, origin, candidate)) continue;
+                    float floorStart[3], floorEnd[3], ground[3];
+                    floorStart[0] = candidate[0]; floorStart[1] = candidate[1]; floorStart[2] = candidate[2] + 180.0;
+                    floorEnd[0] = candidate[0]; floorEnd[1] = candidate[1]; floorEnd[2] = candidate[2] - 300.0;
+                    Handle recoveryTrace = TR_TraceRayFilterEx(floorStart, floorEnd, MASK_SOLID, RayType_EndPoint, TraceFilter_APCPath, entity);
+                    bool groundFound = recoveryTrace != INVALID_HANDLE && TR_DidHit(recoveryTrace);
+                    if (groundFound) TR_GetEndPosition(ground, recoveryTrace);
+                    if (recoveryTrace != INVALID_HANDLE) delete recoveryTrace;
+                    if (!groundFound) continue;
+                    candidate[2] = ground[2] + 8.0;
+                    if (!APCStepIsClear(entity, candidate, candidate)) continue;
+                    float recoveryAngles[3];
+                    GetVectorAngles(direction, recoveryAngles);
+                    TeleportEntity(entity, candidate, recoveryAngles, NULL_VECTOR);
+                    g_fManagedAssetStuckSince[entity] = 0.0;
+                    recovered = true;
+                }
+                if (recovered) return;
+                if (now - g_fManagedAssetStuckSince[entity] >= 9.0)
+                {
+                    // This SourcePawn controller cannot reproduce TF2 native NextBot/navmesh movement.
                 g_vManagedAssetTarget[entity][0] = origin[0];
-                g_vManagedAssetTarget[entity][1] = origin[1];
-                g_vManagedAssetTarget[entity][2] = origin[2];
-                g_vManagedAssetHomeTarget[entity][0] = origin[0];
-                g_vManagedAssetHomeTarget[entity][1] = origin[1];
-                g_vManagedAssetHomeTarget[entity][2] = origin[2];
-                PrintToChatAll("\x04[MW2]\x01 APC convoy route blocked; vehicle is guarding the nearest reachable position.");
+                    g_vManagedAssetTarget[entity][1] = origin[1];
+                    g_vManagedAssetTarget[entity][2] = origin[2];
+                    g_vManagedAssetHomeTarget[entity][0] = origin[0];
+                    g_vManagedAssetHomeTarget[entity][1] = origin[1];
+                    g_vManagedAssetHomeTarget[entity][2] = origin[2];
+                    PrintToChatAll("\x04[MW2]\x01 APC route remains blocked after recovery attempts; it will guard the last reachable position.");
+                }
             }
         }
     }
@@ -3742,10 +4488,10 @@ float NormalizeSentryAngle(float angle)
     return angle;
 }
 
-bool FindLevel3SentryTarget(int entity, const float start[3], int &bestTarget, float bestEnd[3])
+bool FindManagedSentryTarget(int entity, const float start[3], float range, int &bestTarget, float bestEnd[3])
 {
     bestTarget = 0;
-    float bestDistance = g_cvSentry3Range.FloatValue;
+    float bestDistance = range;
     int team = g_iManagedAssetTeam[entity];
 
     for (int enemy = 1; enemy <= MaxClients; enemy++)
@@ -3753,29 +4499,54 @@ bool FindLevel3SentryTarget(int entity, const float start[3], int &bestTarget, f
         if (!IsValidClient(enemy, true) || GetClientTeam(enemy) == team)
             continue;
 
-        float end[3];
-        GetClientEyePosition(enemy, end);
-        float distance = GetVectorDistance(start, end);
+        float eye[3], chest[3];
+        GetClientEyePosition(enemy, eye);
+        GetClientAbsOrigin(enemy, chest);
+        chest[2] += 38.0;
+        float distance = GetVectorDistance(start, eye);
         if (distance > bestDistance)
             continue;
 
-        Handle trace = TR_TraceRayFilterEx(start, end, MASK_SHOT, RayType_EndPoint, TraceFilter_APCFire, entity);
         bool visible = false;
-        if (trace != INVALID_HANDLE)
+        float visiblePoint[3];
+        // Check eyes and upper torso so railings and low cover do not make
+        // a valid target disappear from a stationary sentry.
+        for (int point = 0; point < 2 && !visible; point++)
         {
-            visible = TR_DidHit(trace) && TR_GetEntityIndex(trace) == enemy;
-            delete trace;
+            float end[3];
+            if (point == 0)
+            {
+                for (int axis = 0; axis < 3; axis++) end[axis] = eye[axis];
+            }
+            else
+            {
+                for (int axis = 0; axis < 3; axis++) end[axis] = chest[axis];
+            }
+            Handle trace = TR_TraceRayFilterEx(start, end, MASK_SHOT, RayType_EndPoint, TraceFilter_APCFire, entity);
+            if (trace != INVALID_HANDLE)
+            {
+                visible = TR_DidHit(trace) && TR_GetEntityIndex(trace) == enemy;
+                delete trace;
+            }
+            if (visible)
+            {
+                for (int axis = 0; axis < 3; axis++) visiblePoint[axis] = end[axis];
+            }
         }
 
         if (visible)
         {
             bestTarget = enemy;
             bestDistance = distance;
-            for (int axis = 0; axis < 3; axis++)
-                bestEnd[axis] = end[axis];
+            for (int axis = 0; axis < 3; axis++) bestEnd[axis] = visiblePoint[axis];
         }
     }
     return bestTarget > 0;
+}
+
+bool FindLevel3SentryTarget(int entity, const float start[3], int &bestTarget, float bestEnd[3])
+{
+    return FindManagedSentryTarget(entity, start, g_cvSentry3Range.FloatValue, bestTarget, bestEnd);
 }
 
 void LaunchLevel3SentryRocket(int entity, const float start[3], const float target[3], float now)
@@ -3792,7 +4563,12 @@ void LaunchLevel3SentryRocket(int entity, const float start[3], const float targ
     int ownerUserId = g_iManagedAssetOwnerUserId[entity];
     int team = g_iManagedAssetTeam[entity];
     int projectile = -1;
-    if (g_iRocketModelIndex > 0)
+    // Prefer the stock CS:S HE grenade world model for this scripted rocket.
+    // Its movement and blast are still controlled by the MW2 payload system.
+    if (g_iGrenadeModelIndex > 0)
+        projectile = CreateManagedModelAsset(g_sGrenadeModel, Asset_Rocket, ownerUserId, team,
+            start, angles, 18.0, 5.0);
+    else if (g_iRocketModelIndex > 0)
         projectile = CreateManagedModelAsset(g_sRocketModel, Asset_Rocket, ownerUserId, team,
             start, angles, 18.0, 5.0);
 
@@ -3800,18 +4576,18 @@ void LaunchLevel3SentryRocket(int entity, const float start[3], const float targ
     {
         SetPayloadData(projectile, target, zeroVelocity,
             g_cvSentry3RocketDamage.FloatValue, g_cvSentry3RocketRadius.FloatValue, false);
+        g_bManagedAssetSentryRocketPayload[projectile] = true;
     }
     else
     {
         CreateTimer(0.45, Timer_DelayedPayloadImpact,
             CreateDataPackForPayload(ownerUserId, team, target,
-                g_cvSentry3RocketDamage.FloatValue, g_cvSentry3RocketRadius.FloatValue, false),
+                g_cvSentry3RocketDamage.FloatValue, g_cvSentry3RocketRadius.FloatValue, false, true),
             TIMER_FLAG_NO_MAPCHANGE);
     }
 
     g_iManagedAssetSentryRocketAmmo[entity]--;
     g_fManagedAssetSentryNextRocket[entity] = now + g_cvSentry3RocketInterval.FloatValue;
-    SetTF2SentryAnimation(entity, "fire_rocket");
 }
 
 void TickLevel3Sentry(int entity, float now)
@@ -3825,6 +4601,7 @@ void TickLevel3Sentry(int entity, float now)
     int target = 0;
     float targetPosition[3];
     bool hasTarget = FindLevel3SentryTarget(entity, start, target, targetPosition);
+    g_iManagedAssetSentryTarget[entity] = target;
 
     float desiredYaw = g_fManagedAssetSentryBaseYaw[entity];
     float desiredPitch = 0.0;
@@ -3872,11 +4649,12 @@ void TickLevel3Sentry(int entity, float now)
     g_fManagedAssetSentryPitch[entity] += pitchDifference;
 
     float sentryAngles[3];
-    if (g_bTF2SentryModelActive && HasEntProp(entity, Prop_Send, "m_flPoseParameter")
+    if (g_bManagedAssetTF2SentryVisual[entity]
+        && HasEntProp(entity, Prop_Send, "m_flPoseParameter")
         && GetEntPropArraySize(entity, Prop_Send, "m_flPoseParameter") >= 2)
     {
-        // The inspected TF2 sentry3.mdl exposes aim_pitch at pose index 0
-        // (-50..50) and aim_yaw at pose index 1 (-180..180, looping).
+        // Keep the model upright and drive the TF2 head through aim_pitch (0)
+        // and aim_yaw (1), leaving the base at its deployment orientation.
         float relativeYaw = NormalizeSentryAngle(
             g_fManagedAssetSentryYaw[entity] - g_fManagedAssetSentryBaseYaw[entity]);
         float pitchValue = (g_fManagedAssetSentryPitch[entity] + 50.0) / 100.0;
@@ -3889,19 +4667,26 @@ void TickLevel3Sentry(int entity, float now)
     }
     else
     {
-        sentryAngles[0] = g_fManagedAssetSentryPitch[entity];
+        // Fallback turrets rotate in yaw only; never pitch the whole prop.
+        sentryAngles[0] = 0.0;
         sentryAngles[1] = g_fManagedAssetSentryYaw[entity];
         sentryAngles[2] = 0.0;
     }
     TeleportEntity(entity, NULL_VECTOR, sentryAngles, NULL_VECTOR);
 
     if (!hasTarget)
+    {
+        SetTF2SentryAnimation(entity, "idle_off");
         return;
+    }
 
     bool aligned = FloatAbs(NormalizeSentryAngle(desiredYaw - g_fManagedAssetSentryYaw[entity])) <= 8.0
         && FloatAbs(desiredPitch - g_fManagedAssetSentryPitch[entity]) <= 8.0;
     if (!aligned)
+    {
+        SetTF2SentryAnimation(entity, "idle_off");
         return;
+    }
 
     int owner = GetClientOfUserId(g_iManagedAssetOwnerUserId[entity]);
     if (owner <= 0 || !IsClientInGame(owner))
@@ -3909,9 +4694,12 @@ void TickLevel3Sentry(int entity, float now)
 
     if (g_iManagedAssetSentryShellAmmo[entity] > 0 && now >= g_fManagedAssetNextAttack[entity])
     {
+        // CS:S hitscan bullet damage plus a visible tracer keeps the sentry
+        // independent of TF2's custom projectile/entity classes.
         SDKHooks_TakeDamage(target, entity, owner, g_cvSentry3BulletDamage.FloatValue, DMG_BULLET);
         g_iManagedAssetSentryShellAmmo[entity]--;
-        SetTF2SentryAnimation(entity, "fire");
+        EmitSoundToAll("weapons/m249/m249-1.wav", entity, SNDCHAN_WEAPON,
+            SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.75, SNDPITCH_NORMAL);
 
         if (g_iAPCTracerSprite > 0)
         {
@@ -3930,15 +4718,112 @@ void TickLevel3Sentry(int entity, float now)
         }
         g_fManagedAssetNextAttack[entity] = now + g_cvSentry3FireInterval.FloatValue;
     }
-
     LaunchLevel3SentryRocket(entity, start, targetPosition, now);
 }
 
+void TickBasicSentry(int entity, float now)
+{
+    float origin[3], start[3];
+    GetEntPropVector(entity, Prop_Data, "m_vecOrigin", origin);
+    start[0] = origin[0]; start[1] = origin[1]; start[2] = origin[2] + 58.0;
+
+    int target = 0;
+    float targetPosition[3];
+    bool hasTarget = FindManagedSentryTarget(entity, start,
+        (g_fManagedAssetRadius[entity] > 0.0) ? g_fManagedAssetRadius[entity] : 1250.0,
+        target, targetPosition);
+    g_iManagedAssetSentryTarget[entity] = target;
+
+    float desiredYaw = g_fManagedAssetSentryBaseYaw[entity];
+    float desiredPitch = 0.0;
+    if (hasTarget)
+    {
+        float direction[3], desiredAngles[3];
+        MakeVectorFromPoints(start, targetPosition, direction);
+        GetVectorAngles(direction, desiredAngles);
+        desiredYaw = desiredAngles[1];
+        desiredPitch = NormalizeSentryAngle(desiredAngles[0]);
+        if (desiredPitch > 45.0) desiredPitch = 45.0;
+        if (desiredPitch < -45.0) desiredPitch = -45.0;
+    }
+    else
+    {
+        desiredYaw = g_fManagedAssetSentryBaseYaw[entity]
+            + float(g_iManagedAssetSentrySweepDirection[entity]) * SENTRY_BASIC_SWEEP;
+        float sweepDifference = NormalizeSentryAngle(desiredYaw - g_fManagedAssetSentryYaw[entity]);
+        if (FloatAbs(sweepDifference) < 4.0)
+        {
+            g_iManagedAssetSentrySweepDirection[entity] *= -1;
+            desiredYaw = g_fManagedAssetSentryBaseYaw[entity]
+                + float(g_iManagedAssetSentrySweepDirection[entity]) * SENTRY_BASIC_SWEEP;
+        }
+    }
+
+    float yawDifference = NormalizeSentryAngle(desiredYaw - g_fManagedAssetSentryYaw[entity]);
+    float maxYawStep = (hasTarget ? 240.0 : 110.0) * SENTRY_BASIC_INTERVAL;
+    if (yawDifference > maxYawStep) yawDifference = maxYawStep;
+    else if (yawDifference < -maxYawStep) yawDifference = -maxYawStep;
+    g_fManagedAssetSentryYaw[entity] = NormalizeSentryAngle(g_fManagedAssetSentryYaw[entity] + yawDifference);
+
+    float pitchDifference = desiredPitch - g_fManagedAssetSentryPitch[entity];
+    float maxPitchStep = 170.0 * SENTRY_BASIC_INTERVAL;
+    if (pitchDifference > maxPitchStep) pitchDifference = maxPitchStep;
+    else if (pitchDifference < -maxPitchStep) pitchDifference = -maxPitchStep;
+    g_fManagedAssetSentryPitch[entity] += pitchDifference;
+
+    float turretAngles[3];
+    if (g_bManagedAssetTF2SentryVisual[entity]
+        && HasEntProp(entity, Prop_Send, "m_flPoseParameter")
+        && GetEntPropArraySize(entity, Prop_Send, "m_flPoseParameter") >= 2)
+    {
+        float relativeYaw = NormalizeSentryAngle(g_fManagedAssetSentryYaw[entity] - g_fManagedAssetSentryBaseYaw[entity]);
+        SetEntPropFloat(entity, Prop_Send, "m_flPoseParameter", (g_fManagedAssetSentryPitch[entity] + 50.0) / 100.0, 0);
+        SetEntPropFloat(entity, Prop_Send, "m_flPoseParameter", (relativeYaw + 180.0) / 360.0, 1);
+        turretAngles[0] = 0.0; turretAngles[1] = g_fManagedAssetSentryBaseYaw[entity]; turretAngles[2] = 0.0;
+    }
+    else
+    {
+        // Fallback props may track in yaw only; never tip the complete turret.
+        turretAngles[0] = 0.0;
+        turretAngles[1] = g_fManagedAssetSentryYaw[entity];
+        turretAngles[2] = 0.0;
+    }
+    TeleportEntity(entity, NULL_VECTOR, turretAngles, NULL_VECTOR);
+
+    if (!hasTarget)
+    {
+        SetTF2SentryAnimation(entity, "idle_off");
+        return;
+    }
+    bool aligned = FloatAbs(NormalizeSentryAngle(desiredYaw - g_fManagedAssetSentryYaw[entity])) <= 9.0
+        && FloatAbs(desiredPitch - g_fManagedAssetSentryPitch[entity]) <= 9.0;
+    if (!aligned)
+    {
+        SetTF2SentryAnimation(entity, "idle_off");
+        return;
+    }
+    if (now < g_fManagedAssetNextAttack[entity]) return;
+
+    int owner = GetClientOfUserId(g_iManagedAssetOwnerUserId[entity]);
+    if (owner <= 0 || !IsClientInGame(owner)) owner = 0;
+    float damage = (g_fManagedAssetDamage[entity] > 0.0) ? g_fManagedAssetDamage[entity] : 12.0;
+    SDKHooks_TakeDamage(target, entity, owner, damage, DMG_BULLET);
+    EmitSoundToAll("weapons/m249/m249-1.wav", entity, SNDCHAN_WEAPON, SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.65, SNDPITCH_NORMAL);
+    if (g_iAPCTracerSprite > 0)
+    {
+        int color[4];
+        if (g_iManagedAssetTeam[entity] == TEAM_T) { color[0] = 255; color[1] = 72; color[2] = 72; color[3] = 230; }
+        else { color[0] = 72; color[1] = 132; color[2] = 255; color[3] = 230; }
+        TE_SetupBeamPoints(start, targetPosition, g_iAPCTracerSprite, 0, 0, 0, 0.06, 1.5, 0.5, 0, 0.0, color, 0);
+        TE_SendToAll(0.0);
+    }
+    g_fManagedAssetNextAttack[entity] = now + ((g_fManagedAssetAttackInterval[entity] > 0.05) ? g_fManagedAssetAttackInterval[entity] : 0.34);
+}
 void FireAPCTurret(int entity, const float origin[3], float now)
 {
     int team = g_iManagedAssetTeam[entity];
     float start[3];
-    start[0] = origin[0]; start[1] = origin[1]; start[2] = origin[2] + 66.0;
+    start[0] = origin[0]; start[1] = origin[1]; start[2] = origin[2] + 36.0;
     int bestTarget = 0;
     float bestDistance = (g_fManagedAssetRadius[entity] > 0.0) ? g_fManagedAssetRadius[entity] : g_cvAPCRange.FloatValue;
     float bestEnd[3];
@@ -4000,10 +4885,249 @@ void FireAPCTurret(int entity, const float origin[3], float now)
 // Aircraft fly-bys and shot-down HL2 payload props
 // -----------------------------------------------------------------------------
 
+bool SnapStrikePointToGround(const float requested[3], float snapped[3])
+{
+    float start[3], end[3];
+    start[0] = requested[0]; start[1] = requested[1]; start[2] = requested[2] + 256.0;
+    end[0] = requested[0]; end[1] = requested[1]; end[2] = requested[2] - 1024.0;
+    Handle trace = TR_TraceRayFilterEx(start, end, MASK_SOLID, RayType_EndPoint, TraceFilter_APCPath, -1);
+    bool found = trace != INVALID_HANDLE && TR_DidHit(trace);
+    if (found)
+    {
+        TR_GetEndPosition(snapped, trace);
+        snapped[2] += 8.0;
+    }
+    if (trace != INVALID_HANDLE)
+        delete trace;
+    if (!found)
+        for (int axis = 0; axis < 3; axis++)
+            snapped[axis] = requested[axis];
+    return found;
+}
+
+void PlayCombineDropshipAmbience(const float point[3])
+{
+    static const char combineEngine[] = "npc/combine_gunship/gunship_engine_loop3.wav";
+    if (FileExists("sound/npc/combine_gunship/gunship_engine_loop3.wav", true))
+    {
+        EmitSoundToAll(combineEngine, SOUND_FROM_WORLD, SNDCHAN_AUTO, SNDLEVEL_NONE,
+            SND_NOFLAGS, 0.95, SNDPITCH_NORMAL, -1, point);
+        return;
+    }
+
+    // Keep the flyby audible when the optional Half-Life 2 sound file has not
+    // been installed into the CS:S game tree.
+    PlayAirstrikeAmbience(false, point);
+}
+
+void PlayAirstrikeAmbience(bool helicopter, const float point[3])
+{
+    if (helicopter)
+    {
+        static const char helicopterSounds[][] =
+        {
+            "ambient/overhead/hel1.wav",
+            "ambient/overhead/hel2.wav"
+        };
+        char sample[PLATFORM_MAX_PATH];
+        strcopy(sample, sizeof(sample), helicopterSounds[GetRandomInt(0, sizeof(helicopterSounds) - 1)]);
+        EmitSoundToAll(sample, SOUND_FROM_WORLD, SNDCHAN_AUTO, SNDLEVEL_NONE, SND_NOFLAGS,
+            0.9, SNDPITCH_NORMAL, -1, point);
+        LogMessage("[CSS-MW2] Broadcast helicopter flyby sound %s (global/no-attenuation).", sample);
+    }
+    else
+    {
+        static const char aircraftSounds[][] =
+        {
+            "ambient/overhead/plane1.wav",
+            "ambient/overhead/plane2.wav",
+            "ambient/overhead/plane3.wav"
+        };
+        char sample[PLATFORM_MAX_PATH];
+        strcopy(sample, sizeof(sample), aircraftSounds[GetRandomInt(0, sizeof(aircraftSounds) - 1)]);
+        EmitSoundToAll(sample, SOUND_FROM_WORLD, SNDCHAN_AUTO, SNDLEVEL_NONE, SND_NOFLAGS,
+            0.9, SNDPITCH_NORMAL, -1, point);
+        LogMessage("[CSS-MW2] Broadcast aircraft flyby sound %s (global/no-attenuation).", sample);
+    }
+}
+
+bool StartDropshipFlyby(int owner, const float target[3])
+{
+    if (!IsValidClient(owner, true))
+        return false;
+    PlayCombineDropshipAmbience(target);
+    if (g_iDropshipModelIndex <= 0)
+    {
+        PrintToChat(owner, "\x04[MW2]\x01 Combine Dropship model missing; the troop/barrel ability will still run, but the aircraft visual needs models/combine_dropship.mdl and its companions.");
+        return false;
+    }
+
+    float direction[3], start[3], angles[3];
+    float yaw = GetRandomFloat(0.0, 6.283185);
+    direction[0] = Cosine(yaw);
+    direction[1] = Sine(yaw);
+    direction[2] = 0.0;
+    start[0] = target[0] - direction[0] * 1050.0;
+    start[1] = target[1] - direction[1] * 1050.0;
+    start[2] = target[2] + g_cvAircraftAltitude.FloatValue + 180.0;
+    GetVectorAngles(direction, angles);
+
+    int dropship = CreateManagedModelAsset(g_sDropshipModel, Asset_Gunship, GetClientUserId(owner),
+        GetClientTeam(owner), start, angles, g_cvAircraftHealth.FloatValue, 5.0);
+    if (dropship <= MaxClients || dropship >= MW2_MAX_ASSET_ENTS || !IsValidEntity(dropship))
+        return false;
+
+    g_iManagedAssetAttackMode[dropship] = AirAttack_None;
+    g_bManagedAssetAttackStarted[dropship] = true; // Fly across without launching a second scripted strike.
+    g_fManagedAssetExpires[dropship] = GetGameTime() + 5.0;
+    g_fManagedAssetNextTargetScan[dropship] = GetGameTime();
+    for (int axis = 0; axis < 3; axis++)
+    {
+        g_vManagedAssetTarget[dropship][axis] = target[axis];
+        g_vManagedAssetHomeTarget[dropship][axis] = target[axis];
+        g_vManagedAssetVelocity[dropship][axis] = direction[axis] * 850.0;
+    }
+    return true;
+}
+
+bool StartAlienInvasion(int owner, const float target[3])
+{
+    if (!IsValidClient(owner, true) || GetClientTeam(owner) != TEAM_T
+        || GetClientRole(owner) != Role_Heavy || g_iDoctrine[owner] != Doctrine_Support)
+        return false;
+    if (g_fSupportCooldown[owner] > GetGameTime())
+        return false;
+
+    float ground[3];
+    SnapStrikePointToGround(target, ground);
+    for (int axis = 0; axis < 3; axis++)
+        g_vPendingReinforcementDropPoint[axis] = ground[axis];
+
+    if (!StartManagedReinforcementCall(owner, Role_Heavy, -1, 4, Reinforce_Combine_SMG, true))
+        return false;
+
+    StartDropshipFlyby(owner, ground);
+    g_fSupportCooldown[owner] = GetGameTime() + 180.0;
+    PrintToChatAll("\x04[MW2]\x03 %N\x01 has called in an ALIEN INVASION! Four Combine troops are dropping into the area.", owner);
+    return true;
+}
+
+bool StartExplosiveBarrelVolley(int owner, const float target[3])
+{
+    if (!IsValidClient(owner, true) || GetClientTeam(owner) != TEAM_T
+        || GetClientRole(owner) != Role_Demoman || g_iDoctrine[owner] != Doctrine_Support)
+        return false;
+    if (g_fSupportCooldown[owner] > GetGameTime())
+        return false;
+
+    float ground[3];
+    SnapStrikePointToGround(target, ground);
+    StartDropshipFlyby(owner, ground);
+
+    int created = 0;
+    bool useBarrelModel = g_iBarrelModelIndex > 0;
+    const int barrelCount = 7;
+    for (int i = 0; i < barrelCount; i++)
+    {
+        float requested[3], impact[3], start[3], velocity[3], angles[3];
+        requested[0] = ground[0] + GetRandomFloat(-210.0, 210.0);
+        requested[1] = ground[1] + GetRandomFloat(-210.0, 210.0);
+        requested[2] = ground[2];
+        SnapStrikePointToGround(requested, impact);
+        start[0] = impact[0];
+        start[1] = impact[1];
+        start[2] = impact[2] + 640.0 + float(i) * 18.0;
+        velocity[0] = 0.0;
+        velocity[1] = 0.0;
+        velocity[2] = 0.0; // TickPayload applies gravity until impact.
+        angles[0] = 0.0; angles[1] = GetRandomFloat(0.0, 360.0); angles[2] = 0.0;
+        char modelPath[PLATFORM_MAX_PATH];
+        strcopy(modelPath, sizeof(modelPath), useBarrelModel ? g_sBarrelModel : g_sGrenadeModel);
+        int barrel = CreateManagedModelAsset(modelPath, Asset_Grenade, GetClientUserId(owner),
+            GetClientTeam(owner), start, angles, 18.0, 8.0);
+        if (barrel > MaxClients && barrel < MW2_MAX_ASSET_ENTS && IsValidEntity(barrel))
+        {
+            SetPayloadData(barrel, impact, velocity, 135.0, 280.0, false);
+            created++;
+        }
+        else
+        {
+            CreateTimer(1.45 + float(i) * 0.08, Timer_DelayedPayloadImpact,
+                CreateDataPackForPayload(GetClientUserId(owner), GetClientTeam(owner), impact, 135.0, 280.0, false), TIMER_FLAG_NO_MAPCHANGE);
+            created++;
+        }
+    }
+    if (created <= 0)
+        return false;
+
+    g_fSupportCooldown[owner] = GetGameTime() + 180.0;
+    if (!useBarrelModel)
+        PrintToChat(owner, "\x04[MW2]\x01 Explosive barrels are using the CS:S grenade visual fallback. Install the HL2 explosive barrel model for the intended look.");
+    PrintToChatAll("\x04[MW2]\x03 %N\x01 called an EXPLOSIVE VOLLEY! Seven explosive payloads are falling into the target area.", owner);
+    return true;
+}
+
+bool StartHelicopterSupport(int owner, const float target[3])
+{
+    if (!IsValidClient(owner, true) || GetClientTeam(owner) != TEAM_CT
+        || GetClientRole(owner) != Role_Sniper || g_iDoctrine[owner] != Doctrine_Support)
+        return false;
+    if (g_fSupportCooldown[owner] > GetGameTime())
+        return false;
+
+    int helicopterModelIndex = (g_iChopperModelIndex > 0) ? g_iChopperModelIndex : g_iGunshipModelIndex;
+    char helicopterModel[PLATFORM_MAX_PATH];
+    bool usingGunshipFallback = g_iChopperModelIndex <= 0 && g_iGunshipModelIndex > 0;
+    strcopy(helicopterModel, sizeof(helicopterModel), usingGunshipFallback ? g_sGunshipModel : g_sChopperModel);
+    if (helicopterModelIndex <= 0)
+    {
+        PrintToChat(owner, "\x04[MW2]\x01 Helicopter/Gunship visual unavailable. Install a compatible Combine aircraft model first.");
+        return false;
+    }
+
+    float ground[3];
+    SnapStrikePointToGround(target, ground);
+    PlayAirstrikeAmbience(true, ground);
+    float start[3], angles[3], initialVelocity[3] = {0.0, 0.0, 0.0};
+    float phase = GetRandomFloat(0.0, 6.283185);
+    start[0] = ground[0] + Cosine(phase) * 560.0;
+    start[1] = ground[1] + Sine(phase) * 560.0;
+    start[2] = ground[2] + g_cvAircraftAltitude.FloatValue;
+    float tangent[3];
+    tangent[0] = -Sine(phase);
+    tangent[1] = Cosine(phase);
+    tangent[2] = 0.0;
+    GetVectorAngles(tangent, angles);
+    int helicopter = CreateManagedModelAsset(helicopterModel, usingGunshipFallback ? Asset_Gunship : Asset_Chopper,
+        GetClientUserId(owner), GetClientTeam(owner), start, angles, g_cvAircraftHealth.FloatValue, 92.0);
+    if (helicopter <= MaxClients || helicopter >= MW2_MAX_ASSET_ENTS || !IsValidEntity(helicopter))
+        return false;
+
+    g_iManagedAssetAttackMode[helicopter] = AirAttack_Loitering;
+    g_bManagedAssetAttackStarted[helicopter] = true;
+    g_fManagedAssetExpires[helicopter] = GetGameTime() + 90.0;
+    g_fManagedAssetNextTargetScan[helicopter] = GetGameTime() - phase / 0.48;
+    g_fManagedAssetNextAttack[helicopter] = GetGameTime() + 0.75;
+    for (int axis = 0; axis < 3; axis++)
+    {
+        g_vManagedAssetTarget[helicopter][axis] = ground[axis];
+        g_vManagedAssetHomeTarget[helicopter][axis] = ground[axis];
+        g_vManagedAssetVelocity[helicopter][axis] = initialVelocity[axis];
+    }
+    g_fSupportCooldown[owner] = GetGameTime() + 180.0;
+    if (usingGunshipFallback)
+        PrintToChat(owner, "\x04[MW2]\x01 Combine helicopter model missing; using the Gunship visual fallback.");
+    PrintToChatAll("\x04[MW2]\x03 %N\x01 called HELICOPTER SUPPORT! It will cover the marked area for 90 seconds.", owner);
+    return true;
+}
+
 void StartAirAttack(int client, const float target[3], int mode, bool useChopper, int payloadCount = -1, float damageOverride = 0.0, float radiusOverride = 0.0)
 {
     if (!IsValidClient(client, true))
         return;
+    float strikeTarget[3];
+    SnapStrikePointToGround(target, strikeTarget);
+    PlayAirstrikeAmbience(useChopper, strikeTarget);
     int team = GetClientTeam(client);
     int modelIndex = useChopper ? g_iChopperModelIndex : g_iGunshipModelIndex;
     char modelPath[PLATFORM_MAX_PATH];
@@ -4019,9 +5143,9 @@ void StartAirAttack(int client, const float target[3], int mode, bool useChopper
     direction[1] = Sine(randomYaw);
     direction[2] = 0.0;
     float start[3], angles[3];
-    start[0] = target[0] - direction[0] * 1150.0;
-    start[1] = target[1] - direction[1] * 1150.0;
-    start[2] = target[2] + g_cvAircraftAltitude.FloatValue;
+    start[0] = strikeTarget[0] - direction[0] * 1150.0;
+    start[1] = strikeTarget[1] - direction[1] * 1150.0;
+    start[2] = strikeTarget[2] + g_cvAircraftAltitude.FloatValue;
     GetVectorAngles(direction, angles);
     int aircraft = -1;
     if (modelIndex > 0)
@@ -4037,8 +5161,8 @@ void StartAirAttack(int client, const float target[3], int mode, bool useChopper
         g_bManagedAssetAttackStarted[aircraft] = false;
         for (int axis = 0; axis < 3; axis++)
         {
-            g_vManagedAssetTarget[aircraft][axis] = target[axis];
-            g_vManagedAssetHomeTarget[aircraft][axis] = target[axis];
+            g_vManagedAssetTarget[aircraft][axis] = strikeTarget[axis];
+            g_vManagedAssetHomeTarget[aircraft][axis] = strikeTarget[axis];
             g_vManagedAssetVelocity[aircraft][axis] = direction[axis] * 700.0;
         }
         g_fManagedAssetNextTargetScan[aircraft] = GetGameTime() + 0.35;
@@ -4048,21 +5172,75 @@ void StartAirAttack(int client, const float target[3], int mode, bool useChopper
     // effect still works on test servers; the missing visual is logged above.
     if (aircraft <= MaxClients || aircraft >= MW2_MAX_ASSET_ENTS)
     {
-        if (mode == AirAttack_StrafingRun)
+        if (modelIndex > 0)
         {
-            ApplyAerialStrafe(client, target, 3);
-            LaunchAirPayloads(client, team, target, AirAttack_BomberGrenades, start, 12, 82.0, 290.0);
+            PrintToChat(client, "\x04[MW2]\x01 The aircraft model was precached, but its prop entity failed to spawn. Check the server console for model/entity errors.");
+            LogError("[CSS-MW2] Failed to create aircraft prop for model %s (precache index %d); continuing with scripted strike only.", modelPath, modelIndex);
+        }
+        if (mode == AirAttack_Suppressive)
+            ApplySuppressiveBarrage(GetClientUserId(client), team, strikeTarget);
+        else if (mode == AirAttack_StrafingRun)
+        {
+            ApplyAerialStrafe(client, strikeTarget, 3);
+            LaunchAirPayloads(client, team, strikeTarget, AirAttack_BomberGrenades, start, 12, 82.0, 290.0);
         }
         else
-            LaunchAirPayloads(client, team, target, mode, start, (payloadCount >= 0) ? payloadCount : g_cvAirPayloadCount.IntValue, damageOverride, radiusOverride);
+            LaunchAirPayloads(client, team, strikeTarget, mode, start, (payloadCount >= 0) ? payloadCount : g_cvAirPayloadCount.IntValue, damageOverride, radiusOverride);
     }
     char label[48];
-    if (mode == AirAttack_StrafingRun) strcopy(label, sizeof(label), "Combine attack helicopter strafing and bombing run");
+    if (mode == AirAttack_Suppressive) strcopy(label, sizeof(label), "Smoke and Flash Suppressive Barrage");
+    else if (mode == AirAttack_StrafingRun) strcopy(label, sizeof(label), "Combine attack helicopter strafing and bombing run");
     else if (mode == AirAttack_HarrierRockets) strcopy(label, sizeof(label), "Combine Gunship Harrier missile strike");
     else if (mode == AirAttack_IncendiaryBombs) strcopy(label, sizeof(label), "Incendiary bomber run");
     else if (mode == AirAttack_MixedAssault) strcopy(label, sizeof(label), "Maximum air assault");
     else strcopy(label, sizeof(label), "Combine Gunship bomber run");
     PrintToChatAll("\x04[MW2]\x03 %N\x01 called in %s! Enemy players can shoot it down.", client, label);
+}
+
+void ApplySuppressiveBarrage(int ownerUserId, int team, const float target[3])
+{
+    // CS:S temp-entity smoke puffs plus native flash network properties.
+    // Non-lethal disorientation effect: no HE/projectile damage.
+    if (g_iSmokeSprite > 0)
+    {
+        for (int puff = 0; puff < 24; puff++)
+        {
+            float requested[3], smokePoint[3];
+            requested[0] = target[0] + GetRandomFloat(-620.0, 620.0);
+            requested[1] = target[1] + GetRandomFloat(-620.0, 620.0);
+            requested[2] = target[2];
+            SnapStrikePointToGround(requested, smokePoint);
+            smokePoint[2] += 4.0;
+            TE_SetupSmoke(smokePoint, g_iSmokeSprite, GetRandomFloat(8.0, 12.0), 10);
+            TE_SendToAll(0.0);
+        }
+    }
+
+    int blinded = 0;
+    for (int enemy = 1; enemy <= MaxClients; enemy++)
+    {
+        if (!IsValidClient(enemy, true) || GetClientTeam(enemy) == team)
+            continue;
+
+        float position[3];
+        GetClientAbsOrigin(enemy, position);
+        float distance = GetVectorDistance(position, target);
+        if (distance > 1050.0
+            || !HasEntProp(enemy, Prop_Send, "m_flFlashDuration")
+            || !HasEntProp(enemy, Prop_Send, "m_flFlashMaxAlpha"))
+            continue;
+
+        float falloff = 1.0 - (distance / 1050.0);
+        float duration = 2.0 + (falloff * 2.0) + GetRandomFloat(0.01, 0.10);
+        SetEntPropFloat(enemy, Prop_Send, "m_flFlashMaxAlpha", 255.0);
+        if (HasEntProp(enemy, Prop_Send, "m_flFlashStartTime"))
+            SetEntPropFloat(enemy, Prop_Send, "m_flFlashStartTime", GetGameTime());
+        SetEntPropFloat(enemy, Prop_Send, "m_flFlashDuration", duration);
+        blinded++;
+    }
+
+    PrintToChatAll("\x04[MW2]\x03 Suppressive Barrage saturated the enemy area with smoke and flash! (%d enemies flashed; no explosive payloads)", blinded);
+    LogMessage("[CSS-MW2] Suppressive barrage (owner userid %d, team %d) deployed %d flash effect(s).", ownerUserId, team, blinded);
 }
 
 void LaunchAirPayloads(int client, int team, const float target[3], int mode, const float launch[3], int count,
@@ -4092,8 +5270,9 @@ void LaunchAirPayloads(int client, int team, const float target[3], int mode, co
         start[0] = launch[0] + GetRandomFloat(-90.0, 90.0);
         start[1] = launch[1] + GetRandomFloat(-90.0, 90.0);
         start[2] = launch[2] - 40.0;
-        float along = GetRandomFloat(-650.0, 650.0);
-        float across = GetRandomFloat(-420.0, 420.0);
+        float spread = (mode == AirAttack_MixedAssault) ? 0.45 : 1.0;
+        float along = GetRandomFloat(-650.0, 650.0) * spread;
+        float across = GetRandomFloat(-420.0, 420.0) * spread;
         impact[0] = target[0] + sweepDir[0] * along + sweepSide[0] * across;
         impact[1] = target[1] + sweepDir[1] * along + sweepSide[1] * across;
         impact[2] = target[2] + 8.0;
@@ -4120,9 +5299,10 @@ void LaunchAirPayloads(int client, int team, const float target[3], int mode, co
         start[0] = launch[0] + GetRandomFloat(-170.0, 170.0);
         start[1] = launch[1] + GetRandomFloat(-170.0, 170.0);
         start[2] = launch[2] - 35.0;
-        float spacing = (grenades > 1) ? (1500.0 / float(grenades - 1)) : 0.0;
-        float along = -750.0 + float(i) * spacing;
-        float across = GetRandomFloat(-260.0, 260.0);
+        float spread = (mode == AirAttack_MixedAssault) ? 0.45 : 1.0;
+        float spacing = (grenades > 1) ? (1500.0 * spread / float(grenades - 1)) : 0.0;
+        float along = -750.0 * spread + float(i) * spacing;
+        float across = GetRandomFloat(-260.0, 260.0) * spread;
         impact[0] = target[0] + sweepDir[0] * along + sweepSide[0] * across;
         impact[1] = target[1] + sweepDir[1] * along + sweepSide[1] * across;
         impact[2] = target[2] + 8.0;
@@ -4147,6 +5327,32 @@ void LaunchAirPayloads(int client, int team, const float target[3], int mode, co
     }
 }
 
+void LaunchHunterKillerAtPoint(int client, const float target[3], float damage, float radius)
+{
+    if (!IsValidClient(client, true))
+        return;
+    float start[3], angles[3], direction[3];
+    GetClientEyePosition(client, start);
+    MakeVectorFromPoints(start, target, direction);
+    float distance = GetVectorLength(direction);
+    if (distance < 1.0)
+    {
+        PrintToChat(client, "\x04[MW2]\x01 Hunter-Killer target is too close.");
+        return;
+    }
+    GetVectorAngles(direction, angles);
+    int projectile = -1;
+    if (g_iRocketModelIndex > 0)
+        projectile = CreateManagedModelAsset(g_sRocketModel, Asset_Rocket, GetClientUserId(client),
+            GetClientTeam(client), start, angles, 18.0, 6.0);
+    if (projectile > MaxClients && projectile < MW2_MAX_ASSET_ENTS)
+        SetPayloadData(projectile, target, direction, damage, radius, false);
+    else
+        CreateTimer(distance / 1550.0, Timer_DelayedPayloadImpact,
+            CreateDataPackForPayload(GetClientUserId(client), GetClientTeam(client), target, damage, radius, false), TIMER_FLAG_NO_MAPCHANGE);
+    PrintToChatAll("\x04[MW2]\x03 %N\x01 launched a HUNTER-KILLER missile!", client);
+}
+
 void SetPayloadData(int entity, const float target[3], const float velocity[3], float damage, float radius, bool incendiary)
 {
     for (int axis = 0; axis < 3; axis++)
@@ -4160,7 +5366,8 @@ void SetPayloadData(int entity, const float target[3], const float velocity[3], 
     g_fManagedAssetNextThink[entity] = GetGameTime();
 }
 
-DataPack CreateDataPackForPayload(int ownerUserId, int team, const float point[3], float damage, float radius, bool incendiary)
+DataPack CreateDataPackForPayload(int ownerUserId, int team, const float point[3], float damage,
+    float radius, bool incendiary, bool sentryRocket = false)
 {
     DataPack pack = new DataPack();
     pack.WriteCell(ownerUserId);
@@ -4168,6 +5375,7 @@ DataPack CreateDataPackForPayload(int ownerUserId, int team, const float point[3
     pack.WriteFloat(point[0]); pack.WriteFloat(point[1]); pack.WriteFloat(point[2]);
     pack.WriteFloat(damage); pack.WriteFloat(radius);
     pack.WriteCell(incendiary ? 1 : 0);
+    pack.WriteCell(sentryRocket ? 1 : 0);
     return pack;
 }
 
@@ -4181,9 +5389,18 @@ public Action Timer_DelayedPayloadImpact(Handle timer, DataPack pack)
     float damage = pack.ReadFloat();
     float radius = pack.ReadFloat();
     bool incendiary = pack.ReadCell() != 0;
+    bool sentryRocket = pack.ReadCell() != 0;
     delete pack;
     ApplyManagedBlastAtPoint(ownerUserId, team, point, radius, damage, incendiary);
+    if (sentryRocket)
+        EmitSentryRocketExplosionSound(point);
     return Plugin_Stop;
+}
+
+void EmitSentryRocketExplosionSound(const float point[3])
+{
+    EmitSoundToAll("weapons/hegrenade/explode5.wav", SOUND_FROM_WORLD, SNDCHAN_AUTO,
+        SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.9, SNDPITCH_NORMAL, -1, point);
 }
 
 void ApplyManagedBlastAtPoint(int ownerUserId, int team, const float point[3], float radius, float damage, bool incendiary)
@@ -4209,7 +5426,7 @@ void ApplyManagedBlastAtPoint(int ownerUserId, int team, const float point[3], f
         if (!IsValidClient(owner)) owner = 0;
         SDKHooks_TakeDamage(victim, 0, owner, scaled, DMG_BLAST);
         if (incendiary)
-            IgniteEntity(victim, 3.0);
+            IgniteEntity(victim, 7.0);
     }
 }
 
@@ -4284,8 +5501,11 @@ public Action Timer_ManagedAssets(Handle timer)
         {
             if (g_iManagedAssetSentryLevel[entity] >= 3)
                 TickLevel3Sentry(entity, now);
-            else if (now >= g_fManagedAssetNextAttack[entity])
-                FireAPCTurret(entity, g_vManagedAssetTarget[entity], now);
+            else if (now >= g_fManagedAssetNextThink[entity])
+            {
+                TickBasicSentry(entity, now);
+                g_fManagedAssetNextThink[entity] = now + SENTRY_BASIC_INTERVAL;
+            }
         }
         else if (type == Asset_Dispenser)
         {
@@ -4307,6 +5527,28 @@ void TickAircraft(int entity, float now)
 {
     float origin[3];
     GetEntPropVector(entity, Prop_Data, "m_vecOrigin", origin);
+
+    if (g_iManagedAssetAttackMode[entity] == AirAttack_Loitering)
+    {
+        float target[3];
+        for (int axis = 0; axis < 3; axis++) target[axis] = g_vManagedAssetTarget[entity][axis];
+        float phase = (now - g_fManagedAssetNextTargetScan[entity]) * 0.48;
+        float desired[3], velocity[3], angles[3];
+        desired[0] = target[0] + Cosine(phase) * 560.0;
+        desired[1] = target[1] + Sine(phase) * 560.0;
+        desired[2] = target[2] + g_cvAircraftAltitude.FloatValue;
+        for (int axis = 0; axis < 3; axis++)
+            velocity[axis] = (desired[axis] - origin[axis]) / AIR_ASSET_INTERVAL;
+        GetVectorAngles(velocity, angles);
+        TeleportEntity(entity, desired, angles, NULL_VECTOR);
+        if (now >= g_fManagedAssetNextAttack[entity])
+        {
+            FireAerialStrafe(entity, now);
+            g_fManagedAssetNextAttack[entity] = now + 1.0;
+        }
+        return;
+    }
+
     UpdateBomberSkeletonPursuit(entity, origin, now);
     float target[3];
     for (int axis = 0; axis < 3; axis++) target[axis] = g_vManagedAssetTarget[entity][axis];
@@ -4321,7 +5563,9 @@ void TickAircraft(int entity, float now)
         int owner = GetClientOfUserId(g_iManagedAssetOwnerUserId[entity]);
         if (owner > 0 && IsClientInGame(owner))
         {
-            if (mode == AirAttack_StrafingRun)
+            if (mode == AirAttack_Suppressive)
+                ApplySuppressiveBarrage(g_iManagedAssetOwnerUserId[entity], g_iManagedAssetTeam[entity], target);
+            else if (mode == AirAttack_StrafingRun)
             {
                 FireAerialStrafe(entity, now);
                 LaunchAirPayloads(owner, g_iManagedAssetTeam[entity], target, AirAttack_BomberGrenades, origin, 12, 82.0, 290.0);
@@ -4334,11 +5578,14 @@ void TickAircraft(int entity, float now)
         {
             // If the caller disconnected mid-flight, retain the stored team and
             // still launch the scheduled payloads.
-            LaunchAirPayloadsFromUserId(g_iManagedAssetOwnerUserId[entity], g_iManagedAssetTeam[entity], target,
-                (mode == AirAttack_StrafingRun) ? AirAttack_BomberGrenades : mode, origin,
-                (mode == AirAttack_StrafingRun) ? 12 : g_iManagedAssetPayloadCount[entity],
-                (mode == AirAttack_StrafingRun) ? 82.0 : g_fManagedAssetDamage[entity],
-                (mode == AirAttack_StrafingRun) ? 290.0 : g_fManagedAssetRadius[entity]);
+            if (mode == AirAttack_Suppressive)
+                ApplySuppressiveBarrage(g_iManagedAssetOwnerUserId[entity], g_iManagedAssetTeam[entity], target);
+            else
+                LaunchAirPayloadsFromUserId(g_iManagedAssetOwnerUserId[entity], g_iManagedAssetTeam[entity], target,
+                    (mode == AirAttack_StrafingRun) ? AirAttack_BomberGrenades : mode, origin,
+                    (mode == AirAttack_StrafingRun) ? 12 : g_iManagedAssetPayloadCount[entity],
+                    (mode == AirAttack_StrafingRun) ? 82.0 : g_fManagedAssetDamage[entity],
+                    (mode == AirAttack_StrafingRun) ? 290.0 : g_fManagedAssetRadius[entity]);
         }
     }
     if (g_iManagedAssetAttackMode[entity] == AirAttack_StrafingRun && g_bManagedAssetAttackStarted[entity]
@@ -4371,11 +5618,15 @@ public bool TraceFilter_Projectile(int entity, int contentsMask, any data)
 {
     if (entity == data)
         return false;
-    // Payload traces begin near the carrier and can pass through other scripted
-    // props during a dense bombing run. Ignore all managed assets; retain world
-    // geometry and player collision so bombs still impact cover or enemies.
+    // Ignore all managed props and the missile's owner. Keep world and enemy-player collision.
     if (entity > MaxClients && entity < MW2_MAX_ASSET_ENTS && g_bManagedAsset[entity])
         return false;
+    if (data > MaxClients && data < MW2_MAX_ASSET_ENTS && g_bManagedAsset[data])
+    {
+        int owner = GetClientOfUserId(g_iManagedAssetOwnerUserId[data]);
+        if (owner > 0 && entity == owner)
+            return false;
+    }
     return true;
 }
 
@@ -4411,7 +5662,8 @@ void TickPayload(int entity, float now)
         }
     }
 
-    Handle trace = TR_TraceRayFilterEx(origin, next, MASK_SOLID, RayType_EndPoint, TraceFilter_Projectile, entity);
+    int traceMask = (g_iManagedAssetType[entity] == Asset_Rocket) ? MASK_SHOT : MASK_SOLID;
+    Handle trace = TR_TraceRayFilterEx(origin, next, traceMask, RayType_EndPoint, TraceFilter_Projectile, entity);
     bool impact = false;
     float impactPoint[3];
     if (trace != INVALID_HANDLE)
@@ -4435,13 +5687,46 @@ void TickPayload(int entity, float now)
         float damage = g_fManagedAssetDamage[entity];
         float radius = g_fManagedAssetRadius[entity];
         bool incendiary = g_bManagedAssetIncendiary[entity];
+        bool sentryRocket = g_bManagedAssetSentryRocketPayload[entity];
         RemoveManagedAsset(entity);
+        if (sentryRocket)
+            EmitSentryRocketExplosionSound(impactPoint);
         ApplyManagedBlastAtPoint(ownerUserId, team, impactPoint, radius, damage, incendiary);
         return;
     }
     float angles[3];
     GetVectorAngles(velocity, angles);
     TeleportEntity(entity, next, angles, NULL_VECTOR);
+}
+
+int GetSupportTargetAction(int client)
+{
+    switch (GetClientRole(client))
+    {
+        case Role_Engineer: return 1; // APC forward post
+        case Role_Heavy: return 2;    // Arctic Alien Invasion
+        case Role_Demoman: return 3;  // Guerilla explosive barrel volley
+        case Role_Sniper: return 4;   // SAS 90-second helicopter support
+    }
+    return 0;
+}
+
+void ExecuteSupportTargetAction(int client, int action, const float point[3])
+{
+    bool started = false;
+    switch (action)
+    {
+        case 1:
+            started = StartAPCConvoy(client, point, true);
+        case 2:
+            started = StartAlienInvasion(client, point);
+        case 3:
+            started = StartExplosiveBarrelVolley(client, point);
+        case 4:
+            started = StartHelicopterSupport(client, point);
+    }
+    if (started)
+        g_bPendingSupportAPCTarget[client] = false;
 }
 
 void OpenSupportAPCTargetMenu(int client)
@@ -4453,17 +5738,48 @@ void OpenSupportAPCTargetMenu(int client)
         PrintToChat(client, "\x04[MW2]\x01 Support ability cooling down: %.0f seconds.", g_fSupportCooldown[client] - GetGameTime());
         return;
     }
+
+    int action = GetSupportTargetAction(client);
+    if (action == 0)
+        return;
+    g_iPendingSupportAction[client] = action;
     g_bPendingSupportAPCTarget[client] = true;
+
+    char title[128], actionLabel[64];
+    switch (action)
+    {
+        case 1:
+        {
+            strcopy(title, sizeof(title), "APC FORWARD POST - SELECT GUARD SITE");
+            strcopy(actionLabel, sizeof(actionLabel), "Send APC here");
+        }
+        case 2:
+        {
+            strcopy(title, sizeof(title), "ALIEN INVASION - SELECT DROP ZONE");
+            strcopy(actionLabel, sizeof(actionLabel), "Drop Combine reinforcements here");
+        }
+        case 3:
+        {
+            strcopy(title, sizeof(title), "EXPLOSIVE VOLLEY - SELECT DROP ZONE");
+            strcopy(actionLabel, sizeof(actionLabel), "Drop seven explosive barrels here");
+        }
+        case 4:
+        {
+            strcopy(title, sizeof(title), "HELICOPTER SUPPORT - SELECT PATROL AREA");
+            strcopy(actionLabel, sizeof(actionLabel), "Patrol this area for 90 seconds");
+        }
+    }
+
     if (g_iBombSiteCount > 0)
     {
         Menu menu = new Menu(MenuHandler_SupportAPCTarget);
-        menu.SetTitle("APC FORWARD POST - SELECT GUARD SITE");
+        menu.SetTitle(title);
         for (int i = 0; i < BOMBSITE_COUNT; i++)
         {
             if (!g_bBombSiteValid[i]) continue;
             char info[8], label[96];
             IntToString(i, info, sizeof(info));
-            Format(label, sizeof(label), "%s - send APC here", g_sBombSiteName[i]);
+            Format(label, sizeof(label), "%s - %s", g_sBombSiteName[i], actionLabel);
             menu.AddItem(info, label);
         }
         menu.AddItem("aim", "Use crosshair ground point");
@@ -4474,12 +5790,9 @@ void OpenSupportAPCTargetMenu(int client)
     {
         float point[3];
         if (GetCrosshairGroundPoint(client, point))
-        {
-            if (StartAPCConvoy(client, point, true))
-                g_bPendingSupportAPCTarget[client] = false;
-        }
+            ExecuteSupportTargetAction(client, action, point);
         else
-            PrintToChat(client, "\x04[MW2]\x01 Aim at a visible ground point before opening !perks Tier 4 again.");
+            PrintToChat(client, "\x04[MW2]\x01 Aim at a visible ground point and activate the Support tier again.");
     }
 }
 
@@ -4488,7 +5801,8 @@ public int MenuHandler_SupportAPCTarget(Menu menu, MenuAction action, int client
     if (action == MenuAction_Select && IsValidClient(client, true) && g_bPendingSupportAPCTarget[client])
     {
         char info[16];
-        menu.GetItem(item, info, sizeof(info));        float point[3];
+        menu.GetItem(item, info, sizeof(info));
+        float point[3];
         bool valid = false;
         if (StrEqual(info, "aim", false))
             valid = GetCrosshairGroundPoint(client, point);
@@ -4501,10 +5815,10 @@ public int MenuHandler_SupportAPCTarget(Menu menu, MenuAction action, int client
                 valid = true;
             }
         }
-        if (valid && StartAPCConvoy(client, point, true))
-            g_bPendingSupportAPCTarget[client] = false;
+        if (valid)
+            ExecuteSupportTargetAction(client, g_iPendingSupportAction[client], point);
         else
-            PrintToChat(client, "\x04[MW2]\x01 APC deployment could not be started. Your Support cooldown was not consumed.");
+            PrintToChat(client, "\x04[MW2]\x01 Could not resolve that target. Your Support cooldown was not consumed.");
     }
     else if (action == MenuAction_Cancel && client > 0 && client <= MaxClients)
         g_bPendingSupportAPCTarget[client] = false;
@@ -4515,12 +5829,8 @@ public int MenuHandler_SupportAPCTarget(Menu menu, MenuAction action, int client
 
 bool StartStationaryAPCSentry(int owner, const float target[3], bool level3)
 {
-    if (!IsValidClient(owner, true) || g_iSentryModelIndex <= 0)
-    {
-        if (owner > 0 && IsClientInGame(owner))
-            PrintToChat(owner, "\x04[MW2]\x01 Engineer turret model is missing or you are not alive. Install %s.", g_sSentryModel);
+    if (!IsValidClient(owner, true))
         return false;
-    }
 
     float origin[3], angles[3];
     for (int axis = 0; axis < 3; axis++)
@@ -4532,7 +5842,18 @@ bool StartStationaryAPCSentry(int owner, const float target[3], bool level3)
     // rapid 16-damage minigun fire and a 100-damage rocket every 3 seconds.
     float health = level3 ? 216.0 : 150.0;
     float lifetime = level3 ? 105.0 : 65.0;
-    int sentry = CreateManagedModelAsset(g_sSentryModel, Asset_Sentry, GetClientUserId(owner),
+    char modelPath[PLATFORM_MAX_PATH];
+    if (level3)
+        strcopy(modelPath, sizeof(modelPath), g_sSentryModel);
+    else
+        strcopy(modelPath, sizeof(modelPath), g_sTurretModel);
+    int modelIndex = level3 ? g_iSentryModelIndex : g_iTurretModelIndex;
+    if (modelIndex <= 0)
+    {
+        PrintToChat(owner, "\x04[MW2]\x01 %s model unavailable; run !mw2_assetdiag.", level3 ? "Level 3 sentry" : "field turret");
+        return false;
+    }
+    int sentry = CreateManagedModelAsset(modelPath, Asset_Sentry, GetClientUserId(owner),
         GetClientTeam(owner), origin, angles, health, lifetime);
     if (sentry <= MaxClients || sentry >= MW2_MAX_ASSET_ENTS || !IsValidEntity(sentry))
         return false;
@@ -4567,6 +5888,11 @@ bool StartStationaryAPCSentry(int owner, const float target[3], bool level3)
     else
     {
         g_iManagedAssetSentryLevel[sentry] = 1;
+        SetTF2SentryAnimation(sentry, "idle_off");
+        g_fManagedAssetSentryBaseYaw[sentry] = angles[1];
+        g_fManagedAssetSentryYaw[sentry] = angles[1];
+        g_fManagedAssetSentryPitch[sentry] = 0.0;
+        g_iManagedAssetSentrySweepDirection[sentry] = 1;
         g_fManagedAssetDamage[sentry] = 12.0;
         g_fManagedAssetRadius[sentry] = 1250.0;
         g_fManagedAssetAttackInterval[sentry] = 0.34;
@@ -4988,7 +6314,7 @@ public Action Timer_ManagedZones(Handle timer)
             }
             else if (g_iManagedZoneType[zone] == ZONE_INCENDIARY && GetClientTeam(client) != g_iManagedZoneTeam[zone])
             {
-                IgniteEntity(client, 2.0);
+                IgniteEntity(client, 6.0);
                 SDKHooks_TakeDamage(client, owner, owner, 9.0, DMG_BURN);
             }
         }
@@ -5128,13 +6454,12 @@ void ActivateTeamVSAT(int caller, float duration)
     int team = GetClientTeam(caller);
     if (team != TEAM_T && team != TEAM_CT)
         return;
+    // Every team-wide VSAT activation is a brief first-person contact overlay.
+    duration = 4.0;
     float expires = GetGameTime() + duration;
     if (expires > g_fVSATActiveUntil[team])
         g_fVSATActiveUntil[team] = expires;
-    if (g_bRadarManagerHooked)
-        PrintToChatTeam(caller, "\x04[MW2 VSAT]\x01 Orbital VSAT active for %.0f seconds.", duration);
-    else
-        PrintToChat(caller, "\x04[MW2 VSAT]\x01 Radar manager unavailable; VSAT needs runtime validation.");
+    PrintToChatTeam(caller, "\x04[MW2 VSAT]\x01 Enemy contacts highlighted for 4 seconds.");
 }
 
 void MarkVSATContact(int spotter, int target, float duration)
@@ -5142,10 +6467,47 @@ void MarkVSATContact(int spotter, int target, float duration)
     if (!IsValidClient(spotter) || !IsValidClient(target, true)
         || GetClientTeam(spotter) == GetClientTeam(target))
         return;
+    // Recon tagging, spotter marks and team VSAT all share the four-second contact lifetime.
+    duration = 4.0;
     int team = GetClientTeam(spotter);
     float expires = GetGameTime() + duration;
     if (expires > g_fVSATSpottedUntil[team][target])
         g_fVSATSpottedUntil[team][target] = expires;
+}
+
+public Action Timer_VSATVisuals(Handle timer)
+{
+    if (g_iVSATGlowSprite <= 0)
+        return Plugin_Continue;
+
+    float now = GetGameTime();
+    for (int target = 1; target <= MaxClients; target++)
+    {
+        if (!IsValidClient(target, true))
+            continue;
+        int targetTeam = GetClientTeam(target);
+        if (targetTeam != TEAM_T && targetTeam != TEAM_CT)
+            continue;
+
+        float origin[3];
+        GetClientAbsOrigin(target, origin);
+        origin[2] += 48.0;
+
+        for (int viewer = 1; viewer <= MaxClients; viewer++)
+        {
+            if (!IsValidClient(viewer, true) || GetClientTeam(viewer) == targetTeam)
+                continue;
+            int viewerTeam = GetClientTeam(viewer);
+            if (g_fVSATActiveUntil[viewerTeam] <= now && g_fVSATSpottedUntil[viewerTeam][target] <= now)
+                continue;
+
+            // Team-only world-space contact marker; it is not a radar/map spot
+            // or a true TF2 player-outline shader.
+            TE_SetupGlowSprite(origin, g_iVSATGlowSprite, 0.24, 24.0, 230);
+            TE_SendToClient(viewer, 0.0);
+        }
+    }
+    return Plugin_Continue;
 }
 
 public Action Timer_HookRadarManager(Handle timer)
@@ -5403,6 +6765,7 @@ void ResetManagedBotState(int client)
 {
     g_bManagedBot[client] = false;
     g_bManagedBotLoadoutQueued[client] = false;
+    g_bManagedBotAirDropping[client] = false;
     g_bReinforcementKickIssued[client] = false;
     g_fReinforcementNextKickAttempt[client] = 0.0;
     g_iManagedBotOwnerUserId[client] = 0;
@@ -5426,7 +6789,8 @@ int CountManagedBots()
     return count;
 }
 
-bool StartManagedReinforcementCall(int client, int role, int rewardSlot, int count)
+bool StartManagedReinforcementCall(int client, int role, int rewardSlot, int count,
+    int customKind = Reinforce_None, bool airDrop = false)
 {
     if (!g_cvReinforcementsEnabled.BoolValue)
     {
@@ -5475,7 +6839,7 @@ bool StartManagedReinforcementCall(int client, int role, int rewardSlot, int cou
         return false;
     }
 
-    int team = GetClientTeam(client);
+    int team = airDrop ? TEAM_T : GetClientTeam(client);
     if (team != TEAM_CT && team != TEAM_T)
         return false;
 
@@ -5487,7 +6851,8 @@ bool StartManagedReinforcementCall(int client, int role, int rewardSlot, int cou
     g_iPendingReinforcementGroup = g_iNextReinforcementGroup;
     g_iPendingReinforcementOwnerUserId = GetClientUserId(client);
     g_iPendingReinforcementRole = role;
-    g_iPendingReinforcementKind = GetReinforcementKindForRole(role);
+    g_iPendingReinforcementKind = (customKind != Reinforce_None) ? customKind : GetReinforcementKindForRole(role);
+    g_bPendingReinforcementAirDrop = airDrop;
     g_iPendingReinforcementTeam = team;
     g_iPendingReinforcementExpected = count;
     g_iPendingReinforcementSpawned = 0;
@@ -5496,11 +6861,16 @@ bool StartManagedReinforcementCall(int client, int role, int rewardSlot, int cou
     g_iPendingBotPollCount = 0;
     g_fNextReinforcementBotAt = GetGameTime();
 
-    // Reserve the stock while the native bot manager creates the squad. If the
-    // bot command fails, the partial group is removed and the reward refunded.
-    g_iRewardStock[client][role][rewardSlot]--;
+    // Reserve conventional reward stock only for actual killstreak call-ins.
+    // Support waves use rewardSlot -1 and never consume Conventional stock.
     char reward[80];
-    GetConventionalRewardName(role, rewardSlot, reward, sizeof(reward));
+    if (rewardSlot >= 0)
+    {
+        g_iRewardStock[client][role][rewardSlot]--;
+        GetConventionalRewardName(role, rewardSlot, reward, sizeof(reward));
+    }
+    else
+        strcopy(reward, sizeof(reward), airDrop ? "Alien Invasion" : "Support Reinforcements");
     PrintToChatAll("\x04[MW2]\x03 %N\x01 called in %s (%d CS:S reinforcement bot(s))!", client, reward, count);
     SpawnNextManagedReinforcementBot();
     return true;
@@ -5558,7 +6928,14 @@ public Action Timer_ReinforcementManager(Handle timer)
             g_iManagedBotOwnerUserId[bot] = g_iPendingReinforcementOwnerUserId;
             g_iManagedBotGroup[bot] = g_iPendingReinforcementGroup;
             g_iManagedBotRole[bot] = g_iPendingReinforcementRole;
-            g_iManagedBotKind[bot] = g_iPendingReinforcementKind;
+            int waveIndex = g_iPendingReinforcementSpawned;
+            if (g_bPendingReinforcementAirDrop)
+                g_iManagedBotKind[bot] = (waveIndex < 2) ? Reinforce_Combine_SMG : Reinforce_Combine_Shotgun;
+            else
+                g_iManagedBotKind[bot] = g_iPendingReinforcementKind;
+            g_bManagedBotAirDropping[bot] = g_bPendingReinforcementAirDrop;
+            for (int axis = 0; axis < 3; axis++)
+                g_vManagedBotDropPoint[bot][axis] = g_vPendingReinforcementDropPoint[axis];
             g_fManagedBotExpires[bot] = GetGameTime() + g_cvReinforcementLifetime.FloatValue;
             g_fManagedBotNextSupport[bot] = GetGameTime() + 1.0;
             g_fManagedBotNextKillstreak[bot] = GetGameTime() + 4.0;
@@ -5574,7 +6951,17 @@ public Action Timer_ReinforcementManager(Handle timer)
             }
 
             if (IsPlayerAlive(bot))
+            {
+                if (g_bManagedBotAirDropping[bot])
+                {
+                    float dropOrigin[3], dropVelocity[3] = {0.0, 0.0, -260.0};
+                    dropOrigin[0] = g_vManagedBotDropPoint[bot][0] + GetRandomFloat(-95.0, 95.0);
+                    dropOrigin[1] = g_vManagedBotDropPoint[bot][1] + GetRandomFloat(-95.0, 95.0);
+                    dropOrigin[2] = g_vManagedBotDropPoint[bot][2] + 440.0 + float(waveIndex % 2) * 48.0;
+                    TeleportEntity(bot, dropOrigin, NULL_VECTOR, dropVelocity);
+                }
                 QueueManagedBotLoadout(bot);
+            }
 
             if (forcedLiveSpawn)
                 PrintToChatAll("\x04[MW2]\x01 %N's reinforcements have entered the live round!", bot);
@@ -5632,6 +7019,23 @@ public Action Timer_ReinforcementManager(Handle timer)
 
         if (!IsPlayerAlive(client))
             continue;
+        if (g_bManagedBotAirDropping[client])
+        {
+            float botOrigin[3];
+            GetClientAbsOrigin(client, botOrigin);
+            if ((GetEntityFlags(client) & FL_ONGROUND) != 0
+                || botOrigin[2] <= g_vManagedBotDropPoint[client][2] + 24.0)
+            {
+                g_bManagedBotAirDropping[client] = false;
+            }
+            else
+            {
+                float fallingVelocity[3];
+                GetEntPropVector(client, Prop_Data, "m_vecVelocity", fallingVelocity);
+                fallingVelocity[2] = -260.0;
+                TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, fallingVelocity);
+            }
+        }
         int botRole = g_iManagedBotRole[client];
         if (botRole == Role_None)
             continue;
@@ -5785,9 +7189,9 @@ bool ActivateManagedBotSupport(int bot, int role)
         }
         case Role_Pyro:
         {
-            if (!CreateManagedZone(ZONE_INCENDIARY, GetClientUserId(bot), GetClientTeam(bot), point, 220.0, 5.0))
+            if (!CreateManagedZone(ZONE_INCENDIARY, GetClientUserId(bot), GetClientTeam(bot), point, 220.0, 7.0))
                 return false;
-            IgniteEnemiesInRadius(bot, point, 220.0, 3.0);
+            IgniteEnemiesInRadius(bot, point, 220.0, 5.0);
         }
         case Role_Sniper:
         {
@@ -5856,10 +7260,124 @@ public Action Timer_ApplyManagedBotLoadout(Handle timer, any userId)
     GetRolePlayerModel(role, roleModel, sizeof(roleModel));
     if (roleModel[0] != '\0' && FileExists(roleModel, true))
         SetEntityModel(bot, roleModel);
+    if (g_iManagedBotKind[bot] == Reinforce_Combine_SMG && g_iCombineSMGModelIndex > 0)
+        SetEntityModel(bot, g_sCombineSMGModel);
+    else if (g_iManagedBotKind[bot] == Reinforce_Combine_Shotgun && g_iCombineShotgunModelIndex > 0)
+        SetEntityModel(bot, g_sCombineShotgunModel);
 
     SetManagedBotHealth(bot, 300);
+    EquipManagedReinforcementLoadout(bot);
     ApplySpawnPassives(bot);
     return Plugin_Stop;
+}
+
+void GiveManagedBotWeapon(int bot, const char[] classname)
+{
+    if (classname[0] == '\0')
+        return;
+    int weapon = GivePlayerItem(bot, classname);
+    if (weapon > MaxClients && IsValidEntity(weapon))
+        EquipPlayerWeapon(bot, weapon);
+    else
+        LogError("[CSS-MW2] Could not give reinforcement %N item %s; check that the weapon/plugin is installed.", bot, classname);
+}
+
+void EquipManagedReinforcementLoadout(int bot)
+{
+    if (!IsValidClient(bot, true) || !g_bManagedBot[bot])
+        return;
+
+    // Remove the default CS:S pistol and any loadout leftovers before issuing the
+    // role-specific kit. Keep the knife and the bot's native AI behaviour.
+    for (int slot = 0; slot <= 1; slot++)
+    {
+        int oldWeapon = GetPlayerWeaponSlot(bot, slot);
+        if (oldWeapon > MaxClients && IsValidEntity(oldWeapon))
+        {
+            RemovePlayerItem(bot, oldWeapon);
+            RemoveEntity(oldWeapon);
+        }
+    }
+    int oldGrenade = GetPlayerWeaponSlot(bot, 3);
+    if (oldGrenade > MaxClients && IsValidEntity(oldGrenade))
+    {
+        RemovePlayerItem(bot, oldGrenade);
+        RemoveEntity(oldGrenade);
+    }
+
+    if (HasEntProp(bot, Prop_Send, "m_iAccount"))
+        SetEntProp(bot, Prop_Send, "m_iAccount", 16000);
+
+    char shieldWeapon[64];
+    switch (g_iManagedBotKind[bot])
+    {
+        case Reinforce_SEALS_M4A1:
+        {
+            GiveManagedBotWeapon(bot, "weapon_m4a1");
+            GiveManagedBotWeapon(bot, "weapon_usp");
+            GiveManagedBotWeapon(bot, "weapon_hegrenade");
+        }
+        case Reinforce_GIGN_Shield:
+        {
+            g_cvGIGNShieldWeapon.GetString(shieldWeapon, sizeof(shieldWeapon));
+            GiveManagedBotWeapon(bot, shieldWeapon);
+            GiveManagedBotWeapon(bot, "weapon_usp");
+            GiveManagedBotWeapon(bot, "weapon_flashbang");
+        }
+        case Reinforce_GSG9_MP5:
+        {
+            GiveManagedBotWeapon(bot, "weapon_mp5navy");
+            GiveManagedBotWeapon(bot, "weapon_usp");
+            GiveManagedBotWeapon(bot, "weapon_flashbang");
+        }
+        case Reinforce_SAS_Shotgun:
+        {
+            GiveManagedBotWeapon(bot, "weapon_m3");
+            GiveManagedBotWeapon(bot, "weapon_usp");
+            GiveManagedBotWeapon(bot, "weapon_smokegrenade");
+        }
+        case Reinforce_EliteCrew_M249:
+        {
+            GiveManagedBotWeapon(bot, "weapon_m249");
+            GiveManagedBotWeapon(bot, "weapon_deagle");
+            GiveManagedBotWeapon(bot, "weapon_hegrenade");
+        }
+        case Reinforce_Arctic_AWP:
+        {
+            GiveManagedBotWeapon(bot, "weapon_awp");
+            GiveManagedBotWeapon(bot, "weapon_deagle");
+            GiveManagedBotWeapon(bot, "weapon_flashbang");
+        }
+        case Reinforce_Combine_SMG:
+        {
+            GiveManagedBotWeapon(bot, "weapon_mp5navy");
+            GiveManagedBotWeapon(bot, "weapon_usp");
+        }
+        case Reinforce_Combine_Shotgun:
+        {
+            GiveManagedBotWeapon(bot, "weapon_m3");
+            GiveManagedBotWeapon(bot, "weapon_usp");
+        }
+        default:
+        {
+            LogError("[CSS-MW2] Reinforcement %N has no mapped weapon kit (kind %d).", bot, g_iManagedBotKind[bot]);
+            GiveManagedBotWeapon(bot, "weapon_m4a1");
+            GiveManagedBotWeapon(bot, "weapon_usp");
+        }
+    }
+
+    // Explicitly select the primary after all weapons are present. EquipPlayerWeapon
+    // can leave a bot holding its original sidearm even when its rifle was granted.
+    int primary = GetPlayerWeaponSlot(bot, 0);
+    if (primary > MaxClients && IsValidEntity(primary))
+    {
+        char primaryClass[64];
+        GetEntityClassname(primary, primaryClass, sizeof(primaryClass));
+        if (HasEntProp(bot, Prop_Send, "m_hActiveWeapon"))
+            SetEntPropEnt(bot, Prop_Send, "m_hActiveWeapon", primary);
+        FakeClientCommand(bot, "use %s", primaryClass);
+        LogMessage("[CSS-MW2] Reinforcement %N selected primary weapon %s.", bot, primaryClass);
+    }
 }
 
 void SetManagedBotHealth(int bot, int health)
@@ -5881,6 +7399,11 @@ void SetManagedBotHealth(int bot, int health)
 // Optional real Half-Life 2 NPC reinforcements (NPCs-in-CS:S extension)
 // -----------------------------------------------------------------------------
 
+// The Monster extension registers native Source entity classnames. It does
+// not expose a custom SourcePawn NPC API that this plugin needs to call: the
+// existing CreateEntityByName / DispatchSpawn path is the compatibility layer.
+// Availability is checked at runtime so rewards remain safely blocked when
+// the extension, matching gamedata or class factory is unavailable.
 bool HL2NPCClassAvailable(const char[] classname)
 {
     int probe = CreateEntityByName(classname);
@@ -5981,7 +7504,7 @@ bool StartHL2NPCReinforcementCall(int client, int role, int rewardSlot)
     strcopy(classname, sizeof(classname), npcType == HL2NPC_AntlionGuard ? "npc_antlionguard" : "npc_zombie");
     if (!HL2NPCClassAvailable(classname))
     {
-        PrintToChat(client, "\x04[MW2]\x01 %s is unavailable. Install the Linux NPCs-in-CS:S extension, its gamedata and monster_core.smx. Your reward was not consumed.", classname);
+        PrintToChat(client, "\x04[MW2]\x01 %s is unavailable. Verify Monster extension load, matching CS:S architecture gamedata, monster_core.smx and required NPC assets. Your reward was not consumed.", classname);
         return false;
     }
     if (!RefreshAllHL2NPCPlayerTargetNames())
@@ -6216,6 +7739,79 @@ public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
     LogMessage("[CSS-MW2] Round ended; active reinforcements retained until their individual lifetime expires.");
 }
 
+public Action Cmd_SentryDiagnostics(int client, int args)
+{
+    if (!IsValidClient(client)) return Plugin_Handled;
+    int active = 0, level3 = 0, field = 0, printed = 0;
+    for (int entity = MaxClients + 1; entity < MW2_MAX_ASSET_ENTS; entity++)
+    {
+        if (!g_bManagedAsset[entity] || g_iManagedAssetType[entity] != Asset_Sentry || !IsValidEntity(entity)) continue;
+        active++;
+        if (g_iManagedAssetSentryLevel[entity] >= 3) level3++; else field++;
+        if (printed < 4)
+        {
+            int sequence = -1;
+            float cycle = -1.0;
+            if (HasEntProp(entity, Prop_Send, "m_nSequence")) sequence = GetEntProp(entity, Prop_Send, "m_nSequence");
+            if (HasEntProp(entity, Prop_Send, "m_flCycle")) cycle = GetEntPropFloat(entity, Prop_Send, "m_flCycle");
+            PrintToChat(client, "\x04[MW2 Sentry]\x01 #%d team=%d tier=%d HP=%.0f target=%d yaw=%.0f pitch=%.0f seq=%d cycle=%.2f TF2visual=%d anim=%d.",
+                entity, g_iManagedAssetTeam[entity], g_iManagedAssetSentryLevel[entity],
+                g_fManagedAssetHealth[entity], g_iManagedAssetSentryTarget[entity],
+                g_fManagedAssetSentryYaw[entity], g_fManagedAssetSentryPitch[entity],
+                sequence, cycle, g_bManagedAssetTF2SentryVisual[entity], g_iManagedAssetSentryAnimation[entity]);
+            printed++;
+        }
+    }
+    PrintToChat(client, "\x04[MW2 Sentry]\x01 Active=%d (Level3=%d field=%d) | model=%s/%d turret=%s/%d | tracer=%d.",
+        active, level3, field, g_sSentryModel, g_iSentryModelIndex, g_sTurretModel, g_iTurretModelIndex, g_iAPCTracerSprite);
+    LogMessage("[CSS-MW2] Sentry diagnostics: active=%d level3=%d field=%d model=%s/%d turret=%s/%d.",
+        active, level3, field, g_sSentryModel, g_iSentryModelIndex, g_sTurretModel, g_iTurretModelIndex);
+    return Plugin_Handled;
+}
+public Action Cmd_AssetDiagnostics(int client, int args)
+{
+    if (!IsValidClient(client)) return Plugin_Handled;
+    PrintToChat(client, "\x04[MW2 Assets]\x01 APC: %s/%d | TF2 sentry: %s/%d | field turret: %s/%d.",
+        FileExists(g_sAPCModel, true) ? "file" : "missing", g_iAPCModelIndex,
+        FileExists(g_sSentryModel, true) ? "file" : "missing", g_iSentryModelIndex,
+        FileExists(g_sTurretModel, true) ? "file" : "missing", g_iTurretModelIndex);
+    PrintToChat(client, "\x04[MW2 Assets]\x01 Rocket: %s/%d | grenade: %s/%d | dispenser: %s/%d.",
+        FileExists(g_sRocketModel, true) ? "file" : "missing", g_iRocketModelIndex,
+        FileExists(g_sGrenadeModel, true) ? "file" : "missing", g_iGrenadeModelIndex,
+        FileExists(g_sDispenserModel, true) ? "file" : "missing", g_iDispenserModelIndex);
+    PrintToChat(client, "\x04[MW2 Air]\x01 Chopper: %s/%d | Gunship: %s/%d.",
+        FileExists(g_sChopperModel, true) ? "file" : "missing", g_iChopperModelIndex,
+        FileExists(g_sGunshipModel, true) ? "file" : "missing", g_iGunshipModelIndex);
+    PrintToChat(client, "\x04[MW2 Air]\x01 Dropship: %s/%d | Barrel: %s/%d | Combine SMG: %s/%d | Shotgun: %s/%d.",
+        FileExists(g_sDropshipModel, true) ? "file" : "missing", g_iDropshipModelIndex,
+        FileExists(g_sBarrelModel, true) ? "file" : "missing", g_iBarrelModelIndex,
+        FileExists(g_sCombineSMGModel, true) ? "file" : "missing", g_iCombineSMGModelIndex,
+        FileExists(g_sCombineShotgunModel, true) ? "file" : "missing", g_iCombineShotgunModelIndex);
+    PrintToChat(client, "\x04[MW2 Air]\x01 Sounds: hel1=%d hel2=%d | plane1=%d plane2=%d plane3=%d.",
+        FileExists("sound/ambient/overhead/hel1.wav", true),
+        FileExists("sound/ambient/overhead/hel2.wav", true),
+        FileExists("sound/ambient/overhead/plane1.wav", true),
+        FileExists("sound/ambient/overhead/plane2.wav", true),
+        FileExists("sound/ambient/overhead/plane3.wav", true));
+    PrintToChat(client, "\x04[MW2 Air]\x01 Combine Gunship engine sound: %d (sound/npc/combine_gunship/gunship_engine_loop3.wav).",
+        FileExists("sound/npc/combine_gunship/gunship_engine_loop3.wav", true));
+    PrintToChat(client, "\x04[MW2 Sentry]\x01 Parts mdl=%d vvd=%d dx90=%d phy=%d | VMT=%d VTF=%d normal=%d blue=%d lightwarp=%d.",
+        FileExists("models/buildables/sentry3.mdl", true),
+        FileExists("models/buildables/sentry3.vvd", true),
+        FileExists("models/buildables/sentry3.dx90.vtx", true),
+        FileExists("models/buildables/sentry3.phy", true),
+        FileExists("materials/models/buildables/sentry3/sentry3.vmt", true),
+        FileExists("materials/models/buildables/sentry3/Sentry3.vtf", true),
+        FileExists("materials/models/buildables/sentry3/Sentry3_normal.vtf", true),
+        FileExists("materials/models/buildables/sentry3/Sentry3_blue.vtf", true),
+        FileExists("materials/models/buildables/sentry1/Sentry1_lightwarp.vtf", true));
+    PrintToChat(client, "\x04[MW2 Sentry]\x01 Sounds M249=%d HE-explosion=%d | projectile=%s/%d.",
+        FileExists("sound/weapons/m249/m249-1.wav", true),
+        FileExists("sound/weapons/hegrenade/explode5.wav", true),
+        g_sGrenadeModel, g_iGrenadeModelIndex);
+    return Plugin_Handled;
+}
+
 public Action Cmd_HL2NPCDiagnostics(int client, int args)
 {
     if (!IsValidClient(client))
@@ -6229,11 +7825,16 @@ public Action Cmd_HL2NPCDiagnostics(int client, int args)
         else if (g_iManagedHL2NPCType[entity] == HL2NPC_ClassicZombie) zombieCount++;
     }
     int guardProbe = CreateEntityByName("npc_antlionguard");
-    if (guardProbe != -1 && IsValidEntity(guardProbe)) RemoveEntity(guardProbe);
+    bool guardAvailable = guardProbe != -1 && IsValidEntity(guardProbe);
+    if (guardAvailable) RemoveEntity(guardProbe);
     int zombieProbe = CreateEntityByName("npc_zombie");
-    if (zombieProbe != -1 && IsValidEntity(zombieProbe)) RemoveEntity(zombieProbe);
-    PrintToChat(client, "\x04[MW2]\x01 HL2 NPC class test: AntlionGuard=%s Zombie=%s | managed active: guards=%d zombies=%d pending=%d.",
-        (guardProbe != -1) ? "available" : "missing", (zombieProbe != -1) ? "available" : "missing", guardCount, zombieCount, g_bHL2NPCWavePending ? g_iPendingHL2NPCRemaining : 0);
+    bool zombieAvailable = zombieProbe != -1 && IsValidEntity(zombieProbe);
+    if (zombieAvailable) RemoveEntity(zombieProbe);
+    int pending = g_bHL2NPCWavePending ? g_iPendingHL2NPCRemaining : 0;
+    PrintToChat(client, "\x04[MW2]\x01 Monster entity-factory test: AntlionGuard=%s Zombie=%s | active: guards=%d zombies=%d pending=%d.",
+        guardAvailable ? "available" : "missing", zombieAvailable ? "available" : "missing", guardCount, zombieCount, pending);
+    LogMessage("[CSS-MW2] Monster entity-factory diagnostics: npc_antlionguard=%s npc_zombie=%s active_guard=%d active_zombie=%d pending=%d.",
+        guardAvailable ? "available" : "missing", zombieAvailable ? "available" : "missing", guardCount, zombieCount, pending);
     return Plugin_Handled;
 }
 
@@ -6243,10 +7844,14 @@ void CompletePendingReinforcementCall()
     if (owner > 0 && IsClientInGame(owner))
     {
         char reward[80];
-        GetConventionalRewardName(g_iPendingReinforcementRole, g_iPendingReinforcementRewardSlot, reward, sizeof(reward));
+        if (g_iPendingReinforcementRewardSlot >= 0)
+            GetConventionalRewardName(g_iPendingReinforcementRole, g_iPendingReinforcementRewardSlot, reward, sizeof(reward));
+        else
+            strcopy(reward, sizeof(reward), g_bPendingReinforcementAirDrop ? "Alien Invasion" : "Support reinforcements");
         PrintToChat(owner, "\x04[MW2]\x01 %s deployed: %d/%d reinforcement bots joined your team. They remain for %.0f seconds.",
             reward, g_iPendingReinforcementSpawned, g_iPendingReinforcementExpected, g_cvReinforcementLifetime.FloatValue);
     }
+    g_bPendingReinforcementAirDrop = false;
     g_bReinforcementPending = false;
     g_bWaitingForPendingBot = false;
     g_sPendingBotName[0] = '\0';
@@ -6270,9 +7875,15 @@ void FailPendingReinforcementCall(const char[] reason)
     {
         int role = g_iPendingReinforcementRole;
         int slot = g_iPendingReinforcementRewardSlot;
-        g_iRewardStock[owner][role][slot]++;
-        PrintToChat(owner, "\x04[MW2]\x01 Reinforcement call-in failed: %s. Your reward has been returned.", reason);
+        if (slot >= 0)
+        {
+            g_iRewardStock[owner][role][slot]++;
+            PrintToChat(owner, "\x04[MW2]\x01 Reinforcement call-in failed: %s. Your reward has been returned.", reason);
+        }
+        else
+            PrintToChat(owner, "\x04[MW2]\x01 Support reinforcement deployment failed: %s.", reason);
     }
+    g_bPendingReinforcementAirDrop = false;
     LogError("[CSS-MW2] Reinforcement group %d failed after %d/%d bots: %s.",
         group, g_iPendingReinforcementSpawned, g_iPendingReinforcementExpected, reason);
     g_bReinforcementPending = false;
@@ -6334,6 +7945,14 @@ public Action Cmd_ReinforcementDiagnostics(int client, int args)
 
 public void OnPluginEnd()
 {
+    if (g_bNativeBalanceCaptured)
+    {
+        if (g_cvNativeAutoBalance != null && g_cvNativeAutoBalance.IntValue == 0)
+            g_cvNativeAutoBalance.SetInt(g_iOriginalAutoBalance);
+        if (g_cvNativeLimitTeams != null && g_cvNativeLimitTeams.IntValue == 0)
+            g_cvNativeLimitTeams.SetInt(g_iOriginalLimitTeams);
+        g_bNativeBalanceCaptured = false;
+    }
     for (int zone = 0; zone < MAX_ACTIVE_ZONES; zone++) g_bManagedZoneActive[zone] = false;
     if (g_hReinforcementManagerTimer != null)
     {
