@@ -120,9 +120,9 @@ target_compile_definitions(npcs-in-css PRIVATE
 target_compile_options(npcs-in-css PRIVATE
     /W3
     /EHsc
-    /GR-
-    /std:c++17
 )
+
+target_compile_features(npcs-in-css PRIVATE cxx_std_23)
 
 target_link_libraries(npcs-in-css PRIVATE
     "$hl2Lib/tier0.lib"
@@ -134,6 +134,13 @@ target_link_libraries(npcs-in-css PRIVATE
 )
 
 "@
+$safetyHookRoot = (Join-Path $SourceModRoot "public\safetyhook").Replace('\\','/')
+$safetyHookBuild = (Join-Path $BuildRoot "safetyhook-build").Replace('\\','/')
+$safetyHookCmake = 'set(SAFETYHOOK_FETCH_ZYDIS ON CACHE BOOL "Fetch the Zydis decoder for SafetyHook" FORCE)' +
+    [Environment]::NewLine + 'add_subdirectory("' + $safetyHookRoot + '" "' + $safetyHookBuild + '")' +
+    [Environment]::NewLine + 'target_link_libraries(npcs-in-css PRIVATE safetyhook::safetyhook)' +
+    [Environment]::NewLine
+$replacement = $replacement.Replace('target_link_libraries(npcs-in-css PRIVATE', $safetyHookCmake + 'target_link_libraries(npcs-in-css PRIVATE')
 $cmake = $cmake.Substring(0, $start) + $replacement + $cmake.Substring($end)
 
 # Point the compiler at SourceMod's SafetyHook-backed CDetour headers.
