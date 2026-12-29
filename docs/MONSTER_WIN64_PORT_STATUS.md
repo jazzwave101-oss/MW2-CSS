@@ -29,7 +29,7 @@ Port the upstream NPCs-in-CS:S native extension to the user's Windows x64 Counte
 
 ## Why a successful compile is not yet an NPC implementation
 
-The 2024 upstream release provides a Linux `.so`. Its CMake file explicitly builds with `-m32` and has an unfinished non-Linux branch. Its existing Windows byte signatures and hard-coded offsets target the old 32-bit CS:S binary. A 64-bit DLL can compile and still crash if any function signature, vtable slot, structure layout, or global offset is wrong.
+The upstream repository does not provide a ready-to-load x64 Windows extension. Its Visual Studio solution and project define every configuration as `Win32`; the Counter-Strike: Source Release configuration explicitly targets `MachineX86` and defines `WIN32`. Its CMake configuration also contains `-m32`, and the legacy assembly helper assumes IA-32 registers and 4-byte operands. There are no x64 Visual Studio configurations. These settings confirm that the original native Windows build is 32-bit. The SourcePawn `.smx` layer is separate from this native DLL and does not make the native extension architecture-compatible. A 64-bit DLL can compile and still crash if any function signature, vtable slot, structure layout, or global offset is wrong.
 
 SourceMod's x64-safe detour backend solves the hook/trampoline architecture problem; it does not generate CS:S engine signatures automatically.
 
@@ -121,3 +121,31 @@ The artifact was downloaded and its embedded DLL independently checked for the P
 ## Current status
 
 The branch is still an experimental port track, not a working replacement for the Linux extension. Run #38 now produces a verified AMD64 compile-only DLL; its PE check and artifact upload passed. The x64 server binary has been fingerprinted and RTTI/vftables inspected. Next milestones are x64 signature and data-member-offset recovery, then runtime load and NPC spawn/AI tests. The matching PDB was not supplied.
+
+
+## Upstream architecture and resource verification
+
+The upstream source tree was checked directly at commit `d5e93565557839f31bf060eb24fb65d3898e8f44`:
+
+- `msvc/sdk.sln` lists its configurations as `Win32` only.
+- `msvc/sdk.vcxproj` lists its project configurations as `Win32`; the CS:S Release configuration defines `WIN32` and links with `MachineX86`.
+- `CMakeLists.txt` contains `-m32` in the native build configuration.
+- `asm/asm.c` implements an IA-32 instruction copier and explicitly models EAX/EBX/ECX/EDX and 4-byte operands.
+
+This independently confirms the warning about the original Windows native extension. The upstream repository is source code, not a supplied 64-bit Windows binary. Our port correctly compiles a separate AMD64 DLL and must not reuse the old Windows signatures or pointer assumptions blindly.
+
+The user-provided `hl2_scripts.zip` was also inspected. It contains 87 text files: 51 under `scripts/sm_monster/` and 36 under `scripts/vehicles/`. The upstream extension calls `soundemitterbase->AddSoundOverrides` for 35 distinct `scripts/sm_monster/*.txt` sound-script files; its AI behavior code also reads `scripts/sm_monster/actbusy.txt` directly. A curated resource archive, `monster-npc-script-resources.zip`, was built from the 51 `scripts/sm_monster/` files with an installation note. It excludes `scripts/vehicles/` because the current x64 build deliberately excludes the old vehicle implementation. These are text resources, not a native binary, SourceMod extension, or gamedata; installing them alone does not register NPC classes.
+
+## Narrowed first-runtime symbol audit
+
+The upstream startup path was traced to identify which x86 values must be replaced before a safe x64 load:
+
+1. `SDK_OnAllLoaded -> LateInit` calls `CEntityManager::Init`, initializes every registered game system, initializes commands, and calls `HelperFunction::Initialize`.
+2. `CEntityManager::Init` obtains the entity-factory dictionary through the ServerTools interface. The legacy `EntityFactory` signature call is inside a disabled `#if 0` block and is not an active startup dependency. The active code still resolves `FireOutput` and `PhysIsInCallback`; both upstream Windows byte patterns are IA-32 and need x64 replacements.
+3. `HelperFunction::Initialize` registers GameRules hooks for `FAllowNPCs`, `ShouldCollide`, and `IsSpawnPointValid`, plus the `CGameMovement` ladder hook. The GameRules indices 119, 29, and 76 and the movement index 34 have been checked against the supplied binary and pinned SDK declarations. This is a useful validated subset, not sufficient to load the extension.
+4. The same initialization path resolves numerous server globals and allocator objects, including `g_Templates`, `s_GameSystems`, AI managers, damage/event queues, collision state, activity registries, and movement helpers. Windows values for these are frequently signature-relative offsets or data addresses; they cannot be copied from x86.
+5. `LevelInitPreEntity` resolves additional level-sensitive globals such as `g_EntityCollisionHash`, `g_WorldEntity`, activity/event string registries, activity counters, `sm_pSingleton`, and `g_PhysWorldObject`, then loads AI schedules. These must be validated before NPC creation/AI tests.
+
+The next implementation stage is therefore not simply to change four vtable numbers. It is to replace the active function signatures and rebuild/validate the global and allocator address mappings against the exact server DLL fingerprint above. Keep the runtime guard enabled until all active initialization dependencies and the NPC spawn/AI path are verified.
+
+The Doctrines SourcePawn code already owns the reinforcement lifecycle and creates `npc_zombie` / `npc_antlionguard` by classname once those factories are registered. Its dependency messages have been updated to describe the Windows x64 port accurately; the default `sm_cssmw2_hl2npc_enabled` value remains `0`.
