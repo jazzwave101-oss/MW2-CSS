@@ -73,6 +73,6 @@ The server model diagnostic is `!mw2_assetdiag`. It reports whether the configur
 ## 8. HL2 NPC boundary and existing systems
 
 - `sm_cssmw2_hl2npc_enabled` remains `0`; `!mw2_npcdiag` should report the native extension unavailable/disabled on Windows x64.
-- Conventional/Support menus, kill progress, Support War Credits, bot reinforcement behavior and Scout M1 War Machine should remain functional.
+- Conventional/Support menus and bot progression should remain functional. Verify a Conventional death halves remaining kill progress, while earned reward stock, Support War Credits and unused War Machine shells remain intact. Support doctrine deaths must not apply the Conventional penalty.
 - TF2 dispenser, APC, helicopter, gunship, payload and sentry behavior should be regression-tested after these changes.
 
