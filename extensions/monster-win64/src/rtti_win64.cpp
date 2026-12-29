@@ -286,7 +286,7 @@ public:
         }
     }
 
-    ~CBaseType() override
+    ~CBaseType()
     {
         for (size_t i = 0; i < m_BaseTypes; ++i)
             m_Bases[i].~CBaseType();
@@ -365,7 +365,7 @@ public:
         }
     }
 
-    ~ClassTypeWrapper() override
+    ~ClassTypeWrapper()
     {
         delete m_Type;
     }
