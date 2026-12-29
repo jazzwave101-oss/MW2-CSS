@@ -92,6 +92,7 @@ v0.7.4-dev1 is **compile-verified** by GitHub Actions run #52324031315 using Sou
 - APC deployment samples candidate positions in rings around the summoning team's spawn, checks floor and full-chassis clearance, then chooses the candidate with the most clear escape directions.
 - Movement traces use an approximate chassis hull, test more steering angles and jump heights, and try lateral recovery when stuck.
 - APCs remain `prop_dynamic_override`-based SourcePawn-controlled assets. This does not port TF2's native Skeleton NPC / NextBot locomotion or navmesh path-following.
+- v0.7.6-dev14: after nine seconds of failed movement and lateral recovery, an APC permanently latches into a stationary guard state at its last reachable position. Enemy scanning can no longer retarget it and restart the blocked route; its turret remains able to engage targets. The fallback warning is therefore emitted once per APC instead of every movement tick.
 
 ## v0.7.5 team balance, agent selection and ambience
 
@@ -110,4 +111,6 @@ v0.7.4-dev1 is **compile-verified** by GitHub Actions run #52324031315 using Sou
 
 ## v0.7.5 HL2 NPC boundary
 
-- `sm_cssmw2_hl2npc_enabled` remains `0` by default and in the supplied config. The Windows x64 listen-server branch does not have the required native NPC extension, so enabling the cvar alone will not create functional HL2 NPC reinforcements.
+- `sm_cssmw2_hl2npc_enabled` remains `0` by default and in the supplied config. CS:S does not ship HL2 NPC AI; the optional NPCs-in-CS:S extension supplies the entity classes and engine integration.
+- The extension maintainer's September 25, 2024 update states that the current release supports Linux only. The Windows x64 listen-server branch therefore cannot enable real HL2 NPC reinforcements by changing the cvar alone. A Windows port of the native extension and its gamedata would be required.
+- On a compatible Linux server with the extension, its gamedata and `monster_core.smx` installed and successfully loaded, set `sm_cssmw2_hl2npc_enabled 1`. The Doctrines plugin then probes for `npc_antlionguard` / `npc_zombie` before consuming a reward.
