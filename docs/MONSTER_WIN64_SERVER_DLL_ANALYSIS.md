@@ -80,4 +80,18 @@ The `CAI_BaseNPC` inheritance chain parsed from this binary is:
 
 The parser also located secondary vftables for multiply inherited classes; for example `CAI_Navigator` has a secondary vftable at RVA `0x494F50` associated with COL RVA `0x5DD0D8` (COL object offset 16). These secondary vftables matter when using object pointers that refer to a base subobject rather than the primary vftable.
 
+### `CCollisionEvent` static instance candidate
+
+The same RTTI reader finds the engine's `CCollisionEvent` type with three vftable/COL pairs:
+
+| Complete-object subobject offset | Vftable RVA | COL RVA | Candidate entries |
+|---:|---:|---:|---:|
+| 0 | `0x51DD40` | `0x5F2058` | 11 |
+| 8 | `0x51DDA0` | `0x5F2138` | 5 |
+| 16 | `0x51DDD0` | `0x5F2160` | 2 |
+
+A scan of the writable `.data` section finds exactly one reference to each of those three vftables, at consecutive offsets. The three references form one complete object candidate beginning at file offset `0x6A6E90`, image RVA `0x6A8E90`, VA `0x1806A8E90`. The COL offsets 0/8/16 and the consecutive vptr references match the class's three non-virtual bases (`IPhysicsCollisionEvent`, `IPhysicsCollisionSolver`, and `IPhysicsObjectEvent`). This is a strong RTTI-backed candidate for the engine's global `CCollisionEvent` instance, rather than an x86 signature-derived guess.
+
+The candidate has not been wired into runtime code yet. The next check is to capture the exact MSVC x64 `CCollisionEvent` member layout and validate the `m_inCallback` offset against the header used by this port. If that layout agrees, a guarded RTTI-based static-object lookup can replace the legacy `PhysIsInCallback` signature and the corresponding old global-address lookup. No hard-coded RVA should be used without a module/RTTI check, and the extension's runtime guard remains active.
+
 This extraction validates the basic MSVC x64 COL/CHD/BCD RVA interpretation. It does **not** identify private method names or function prototypes, and it does not supply the hundreds of function and global-variable mappings required by the old extension's GameConfig. The custom NPC class implementations such as `npc_zombie` and `npc_antlionguard` are compiled into the extension itself, not exposed as native concrete classes by these RTTI entries.
