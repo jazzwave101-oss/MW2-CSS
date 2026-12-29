@@ -4,7 +4,7 @@ A Counter-Strike: Source (Source 1) gameplay project bringing MW2-style killstre
 
 ## Current development state
 
-The current development branch is `feature/cssdm-mw2-objective-respawn`; the Doctrines plugin is v0.7.6-dev14. This build adds a latched APC guard fallback after blocked-route recovery fails. Compile validation is pending; Windows x64 gameplay testing is still required.
+The current development branch is `feature/cssdm-mw2-objective-respawn`; the Doctrines plugin is v0.7.6-dev14. This build adds a latched APC guard fallback after blocked-route recovery fails. GitHub Actions run #101 compiled it with SourceMod 1.13.0.7527: **0 errors, 253 warnings**. Windows x64 gameplay testing is still required.
 
 ## v0.7.4 native gameplay stability pass
 
