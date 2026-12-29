@@ -5637,8 +5637,10 @@ void FireAerialStrafe(int entity, float now)
 
 bool DropSupportHelicopterGrenade(int entity)
 {
-    if (entity <= MaxClients || entity >= MW2_MAX_ASSET_ENTS
-        || !g_bManagedAsset[entity] || g_iManagedAssetAttackMode[entity] != AirAttack_Loitering)
+    if (entity <= MaxClients || entity >= MW2_MAX_ASSET_ENTS || !g_bManagedAsset[entity])
+        return false;
+    AirAttackType attackMode = view_as<AirAttackType>(g_iManagedAssetAttackMode[entity]);
+    if (attackMode != AirAttack_Loitering)
         return false;
 
     int team = g_iManagedAssetTeam[entity];
