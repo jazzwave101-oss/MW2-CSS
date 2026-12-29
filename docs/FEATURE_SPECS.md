@@ -32,7 +32,7 @@
 ## Kill progression and bot AI
 
 - Enemy `player_death` events award Conventional kill progress or Support War Credits to the attacker, including ordinary CS:S bots.
-- Conventional progress carries across rounds and lives. On death, only half of the Conventional kills earned since the latest spawn are removed from the total; progress earned in earlier lives is preserved. Earned reward stock and unused War Machine shells remain intact, and Support War Credits are not reduced by death.
+- Conventional progress carries across rounds and lives, but resets to zero once all four configured reward thresholds have been reached. This starts a new repeatable killstreak cycle while preserving all earned reward stock. On death, only half of the current-life kills in the active cycle are removed; kills from a completed cycle are no longer subject to the death penalty. Support War Credits and unused War Machine shells remain unchanged. Reward stock remains capped at 3 per reward.
 - Ordinary quota bots and managed reinforcements use role-aware automatic reward/Support logic. The fourth Conventional reward remains excluded from bot AI to avoid recursive reinforcement waves.
 - `!mw2_botdiag` remains available for alive-bot, primary-weapon, role and doctrine diagnostics.
 
