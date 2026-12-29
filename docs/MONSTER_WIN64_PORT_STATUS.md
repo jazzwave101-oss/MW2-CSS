@@ -22,6 +22,7 @@ Port the upstream NPCs-in-CS:S native extension to the user's Windows x64 Counte
 - Fixes SourcePawn runtime pointer-key truncation in the custom NPC manager.
 - Adds an MSVC x64 RTTI reader using image-relative RVAs and bounds-checked traversal of the Complete Object Locator and class hierarchy.
 - Removes the upstream 32-bit `AI_TaskFailureCode_t` alias during the build so the SDK's pointer-sized `intp` definition is used on x64. This also avoids truncating string-backed task-failure values.
+- Narrows the experimental build to the NPC reinforcement core by excluding legacy `CPropVehicle` / four-wheel vehicle physics sources and removing only the zombie/antlion vehicle-driver interaction branches. Vehicle entities and their special collision behavior are not part of this build yet.
 - **Safety guard:** the experimental Windows x64 DLL intentionally refuses runtime startup until x64 gamedata is generated and validated. The old Windows gamedata patterns are x86 and must not be used on x64.
 
 ## Why a successful compile is not yet an NPC implementation
@@ -56,4 +57,4 @@ Once x64 gamedata and layout checks are validated, remove the intentional `SDK_O
 
 ## Current status
 
-This branch remains an experimental port/build track, not a working replacement for the Linux extension yet. The latest completed CI compile exposed a duplicate `AI_TaskFailureCode_t` typedef between the old NPC source and the current x64 SDK; the build script now removes the obsolete upstream typedef and uses the SDK's pointer-sized type. The rebuild for that fix is in progress. Compile success and AMD64 PE verification will still not imply working in-game NPC AI.
+This branch remains an experimental port/build track, not a working replacement for the Linux extension yet. The latest completed compile reached native C++ translation units and exposed incompatibilities in the old vehicle subsystem and several 32-bit API assumptions. The build script now omits vehicle-only sources, removes their optional zombie/antlion vehicle branches, and patches the remaining x64 iterator, scanner-string, and SourceMod API mismatches. A fresh Windows x64 compile is in progress. No successful AMD64 DLL artifact has been verified yet. The exact CS:S `server.dll` needed to generate x64 gamedata is not present in the files accessible to this build.
