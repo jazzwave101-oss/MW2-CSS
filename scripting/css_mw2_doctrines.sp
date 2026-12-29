@@ -51,7 +51,7 @@
  *
  * v0.4.0 replaces generic slot-4 bot rewards with skin-matched squads, adds a
  *     frontal GIGN flash prop/damage filter, and adds optional true HL2 NPC call-ins.
- *     npc_antlionguard and npc_zombie require the Linux-only NPCs-in-CS:S extension.
+ *     npc_antlionguard and npc_zombie require a runtime-ready native Monster NPC extension; the Windows x64 port is still compile-only.
  * v0.5.0 carries kill progress/reward stocks/War Credits across round transitions;
  *     adds stationary APC sentries, Emergency Recall, a persistent healing field,
  *     Stim/Overheal, incendiary zones, Hunter-Killer direct shots and a manual
@@ -87,7 +87,7 @@
  * attributes and CTFBot/MvM AI are game-DLL systems and must be reimplemented.
  *
  * HL2 NPC note: CS:S does not ship HL2 NPC AI. The optional third-party NPCs-in-CS:S
- * extension registers those NPC classes; it is Linux-only in its 2024 update.
+ * extension registers those NPC classes. Its original Windows project targets Win32; our x64 port is not runtime-ready yet.
  * The plugin does not redistribute that extension or Valve game assets.
  *
  * Build note:
@@ -528,11 +528,11 @@ public void OnPluginStart()
     g_cvReinforcementLiveSpawn = CreateConVar("sm_cssmw2_reinforcement_live_spawn", "1", "Force newly called reinforcement bots to spawn immediately during an active round.", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvBotSupportChance = CreateConVar("sm_cssmw2_bot_support_chance", "50", "Percent chance that each MW2 reinforcement bot selects Support doctrine instead of Conventional.", FCVAR_NONE, true, 0.0, true, 100.0);
     g_cvGIGNShieldWeapon = CreateConVar("sm_cssmw2_gign_shield_weapon", "weapon_elite", "Weapon entity classname supplied to GIGN reinforcements by the external shield mod; change to that mod's exact class if different.");
-    g_cvHL2NPCEnabled = CreateConVar("sm_cssmw2_hl2npc_enabled", "0", "Enable real HL2 NPC reinforcements only after a compatible NPCs-in-CS:S extension is installed (Linux only).", FCVAR_NONE, true, 0.0, true, 1.0);
+    g_cvHL2NPCEnabled = CreateConVar("sm_cssmw2_hl2npc_enabled", "0", "Enable real HL2 NPC reinforcements only after the native Monster extension and matching x64 gamedata pass runtime validation. The current Windows x64 build is compile-only.", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvHL2NPCMaxActive = CreateConVar("sm_cssmw2_hl2npc_max_active", "24", "Maximum simultaneously managed HL2 NPCs (15 zombies + one Antlion Guard by default).", FCVAR_NONE, true, 1.0, true, 64.0);
     g_cvHL2NPCLifetime = CreateConVar("sm_cssmw2_hl2npc_lifetime", "180.0", "HL2 NPC lifetime in seconds; 0 means no timed expiry. NPCs persist across round transitions.", FCVAR_NONE, true, 0.0, true, 900.0);
     g_cvHL2NPCZombieHealth = CreateConVar("sm_cssmw2_hl2npc_zombie_health", "300", "Classic HL2 zombie health; 300 = six times the standard 50 HP.", FCVAR_NONE, true, 50.0, true, 2000.0);
-    g_cvHL2NPCAntlionHealth = CreateConVar("sm_cssmw2_hl2npc_antlionguard_health", "1000", "Phoenix Antlion Guard health; requires the optional Linux NPC extension.", FCVAR_NONE, true, 100.0, true, 5000.0);
+    g_cvHL2NPCAntlionHealth = CreateConVar("sm_cssmw2_hl2npc_antlionguard_health", "1000", "Phoenix Antlion Guard health; requires the optional native Monster extension and validated server-specific gamedata.", FCVAR_NONE, true, 100.0, true, 5000.0);
     g_cvSkinAutoAssign = CreateConVar("sm_cssmw2_skin_auto_assign", "1", "Assign doctrine roles from the player's selected CS:S player model.", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvSkinRoleMap[0] = CreateConVar("sm_cssmw2_skin_ct_gign_role", "4", "Role for CT GIGN skin: 1 SEAL, 2 Pyro, 3 SAS, 4 GIGN.", FCVAR_NONE, true, 1.0, true, 4.0);
     g_cvSkinRoleMap[1] = CreateConVar("sm_cssmw2_skin_ct_gsg9_role", "2", "Role for CT GSG9/Pyro skin: 1 SEAL, 2 Pyro, 3 SAS, 4 GIGN.", FCVAR_NONE, true, 1.0, true, 4.0);
@@ -644,7 +644,7 @@ public void OnPluginStart()
         }
     }
 
-    PrintToServer("[CSS-MW2] CS:S MW2 Doctrines %s loaded. Real HL2 antlion/zombie call-ins require the Linux NPCs-in-CS:S extension; use sm_mw2_npcdiag to test class registration.", PLUGIN_VERSION);
+    PrintToServer("[CSS-MW2] CS:S MW2 Doctrines %s loaded. Real HL2 antlion/zombie call-ins require the native Monster extension and validated game-specific gamedata. The current Windows x64 build is compile-only; use sm_mw2_npcdiag after a runtime-ready build.", PLUGIN_VERSION);
 }
 
 public void OnConfigsExecuted()
@@ -7876,7 +7876,7 @@ bool StartHL2NPCReinforcementCall(int client, int role, int rewardSlot)
     strcopy(classname, sizeof(classname), npcType == HL2NPC_AntlionGuard ? "npc_antlionguard" : "npc_zombie");
     if (!HL2NPCClassAvailable(classname))
     {
-        PrintToChat(client, "\x04[MW2]\x01 %s is unavailable. Install the Linux NPCs-in-CS:S extension, its gamedata and monster_core.smx. Your reward was not consumed.", classname);
+        PrintToChat(client, "\x04[MW2]\x01 %s is unavailable. Install a runtime-ready Monster NPC extension, matching game-specific gamedata and monster_core.smx. The current Windows x64 build is compile-only, so NPC call-ins are unavailable until runtime validation succeeds. Your reward was not consumed.", classname);
         return false;
     }
     if (!RefreshAllHL2NPCPlayerTargetNames())
