@@ -17,5 +17,5 @@
 - Updated README, development status and the Windows x64 playtest plan.
 
 ## Validation
-- SourcePawn CI compilation is pending for this commit.
-- No Monster extension runtime test has been performed.
+- GitHub Actions run #110 compiled the dev9 SourcePawn source with SourceMod 1.13.0.7481: 0 errors, 252 warnings.
+- No Monster extension runtime test has been performed. The candidate DLL remains compile-only and is not included in the install package.
