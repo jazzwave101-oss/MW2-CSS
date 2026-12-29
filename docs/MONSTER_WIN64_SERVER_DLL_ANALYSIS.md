@@ -39,7 +39,7 @@ The binary contains source/build path strings for the NPC implementation, includ
 
 ## Implications for the extension
 
-The original `monster.cstrike.games.txt` gamedata contains 570 offset entries and 56 signature entries. Of the signature entries, 49 have Windows patterns in the original file; those patterns were authored for the older 32-bit Windows build and cannot be carried over to this x64 binary. The 570 offsets include vtable slots and data offsets; they also require x64 verification rather than blind reuse.
+A structured KeyValues parse of the pinned `monster.cstrike.games.txt` reports 597 offset records and 174 signature records (including records whose names carry trailing comments). Of the signature records, 164 have legacy Windows byte patterns; those patterns were authored for the older 32-bit Windows build and cannot be carried over to this x64 binary. The offset records mix vtable slot indices, object-member displacements, and instruction-relative offsets; they require type-by-type x64 verification rather than blind reuse. The structured counts supersede the earlier rough count in this analysis.
 
 The extension's optional `TEST_SIGNATURE` check is enabled in upstream source and scans Windows patterns from the gamedata file. It will reject a file if any configured Windows signature pattern fails to resolve. Separately, the extension reads many vtable indices, global addresses, and data offsets during initialization and level setup.
 
