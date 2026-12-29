@@ -105,6 +105,10 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
+// Optional NPCs-in-CS:S native extension. The bundled include declares it as
+// optional and autoloadable; Doctrines still runs normally when the DLL is absent.
+#tryinclude <monster>
+
 #define PLUGIN_VERSION "0.7.6-dev14"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
