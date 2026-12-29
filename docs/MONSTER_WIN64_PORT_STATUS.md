@@ -20,6 +20,8 @@ Port the upstream NPCs-in-CS:S native extension to the user's Windows x64 Counte
 - Guards Linux-only `dladdr` / `dlopen` symbol resolution from the Windows build.
 - Converts two 32-bit relative-call calculations to pointer-width-safe arithmetic.
 - Fixes SourcePawn runtime pointer-key truncation in the custom NPC manager.
+- Adds an MSVC x64 RTTI reader using image-relative RVAs and bounds-checked traversal of the Complete Object Locator and class hierarchy.
+- Removes the upstream 32-bit `AI_TaskFailureCode_t` alias during the build so the SDK's pointer-sized `intp` definition is used on x64. This also avoids truncating string-backed task-failure values.
 - **Safety guard:** the experimental Windows x64 DLL intentionally refuses runtime startup until x64 gamedata is generated and validated. The old Windows gamedata patterns are x86 and must not be used on x64.
 
 ## Why a successful compile is not yet an NPC implementation
@@ -28,9 +30,21 @@ The 2024 upstream release provides a Linux `.so`. Its CMake file explicitly buil
 
 SourceMod's x64-safe detour backend solves the hook/trampoline architecture problem; it does not generate CS:S engine signatures automatically.
 
+## Gamedata audit of the pinned upstream file
+
+The pinned upstream CS:S gamedata contains 56 signature records and 571 offset records:
+
+- All 56 signature records declare `library "server"`; the current signature pass therefore targets the matching CS:S `server.dll`.
+- 53 signatures have legacy Windows byte patterns and 55 have Linux symbol names.
+- 568 offsets have legacy Windows values and 533 have Linux values.
+- The existing Windows byte patterns and offsets belong to the old x86 build. They are reference material only and must not be copied into the x64 gamedata.
+- Three signatures and three offsets have no Windows value even in the old file; their x64 equivalents must be resolved or their dependent code paths deliberately removed.
+
+The user's x64 `server.dll` is the key input for rebuilding this table. Its CodeView record identifies a matching `server.pdb`; that record is only a PDB identity/path reference, not the full symbol database. If the matching PDB is available, it can substantially improve symbol and vtable recovery. The game DLLs should be used locally for analysis and must not be committed to this repository or included in the distributable artifact.
+
 ## Next runtime-port milestone
 
-Generate and validate gamedata against the exact Windows x64 game binaries used by the listen server. At minimum, this requires the matching CS:S `server.dll` (and engine binary/build identity where signatures cross modules). The game DLLs should be used locally for analysis and must not be committed to this repository or included in the distributable artifact.
+Generate and validate x64 signatures, virtual offsets, and any required data offsets against the exact CS:S `server.dll` used by the listen server. The current upstream gamedata signature records all target the `server` module; only request another game binary if the source audit reveals a real cross-module dependency.
 
 Once x64 gamedata and layout checks are validated, remove the intentional `SDK_OnLoad` refusal, then test in this order:
 
@@ -42,4 +56,4 @@ Once x64 gamedata and layout checks are validated, remove the intentional `SDK_O
 
 ## Current status
 
-This branch is an experimental port/build track, not a working replacement for the Linux extension yet. A CI build is required to identify remaining MSVC incompatibilities. The first attempt after the SourceHook correction is running; the last completed attempt failed because the newer Metamod header revision had removed `sh_list.h`. Compile success and AMD64 PE verification do not imply successful in-game NPC AI.
+This branch remains an experimental port/build track, not a working replacement for the Linux extension yet. The latest completed CI compile exposed a duplicate `AI_TaskFailureCode_t` typedef between the old NPC source and the current x64 SDK; the build script now removes the obsolete upstream typedef and uses the SDK's pointer-sized type. The rebuild for that fix is in progress. Compile success and AMD64 PE verification will still not imply working in-game NPC AI.
