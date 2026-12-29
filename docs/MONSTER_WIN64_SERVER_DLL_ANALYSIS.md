@@ -51,4 +51,4 @@ If the PDB is not present in the normal CS:S installation, the user can search t
 
 ## Build status relationship
 
-This analysis does not change the runtime safety gate. The current Windows x64 native-extension branch remains compile/port development only. A successful DLL build would not by itself validate the engine hooks.
+This analysis does not change the runtime safety gate. The current Windows x64 native-extension branch remains compile/port development only. Its build now pins a pre-KHook Metamod revision that retains the legacy SourceHook headers the upstream extension includes. A successful DLL build would not by itself validate the engine hooks.
