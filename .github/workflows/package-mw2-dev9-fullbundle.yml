@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - ".github/workflows/package-mw2-dev9-fullbundle.yml"
+      - "scripting/**"
+      - "CHANGELOG_v0.7.6-dev10.md"
   workflow_dispatch:
 
 permissions:
