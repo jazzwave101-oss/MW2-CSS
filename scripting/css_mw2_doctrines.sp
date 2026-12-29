@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.6-dev11"
+#define PLUGIN_VERSION "0.7.6-dev12"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -376,6 +376,7 @@ float g_fManagedAssetHealth[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetExpires[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetNextThink[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetNextAttack[MW2_MAX_ASSET_ENTS];
+float g_fManagedAssetNextGrenade[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetStuckSince[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetDamage[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetRadius[MW2_MAX_ASSET_ENTS];
@@ -395,6 +396,8 @@ float g_vManagedAssetHomeTarget[MW2_MAX_ASSET_ENTS][3];
 float g_vManagedAssetVelocity[MW2_MAX_ASSET_ENTS][3];
 float g_fManagedAssetNextTargetScan[MW2_MAX_ASSET_ENTS];
 float g_fManagedAssetHuntUntil[MW2_MAX_ASSET_ENTS];
+float g_fBotAssetNextFire[MAXPLAYERS + 1];
+float g_fNextBotAssetScan;
 int g_iManagedAssetSentryLevel[MW2_MAX_ASSET_ENTS];
 int g_iManagedAssetSentryShellAmmo[MW2_MAX_ASSET_ENTS];
 int g_iManagedAssetSentryRocketAmmo[MW2_MAX_ASSET_ENTS];
@@ -751,6 +754,7 @@ void ResetClientState(int client)
     g_iDoctrine[client] = Doctrine_None;
     g_fKillProgress[client] = 0;
     g_iLifeKillCount[client] = 0;
+    g_fBotAssetNextFire[client] = 0.0;
     g_iHERemaining[client] = 0;
     g_iWarMachineAmmo[client] = 0;
     g_iPendingRewardSlot[client] = -1;
@@ -3753,6 +3757,7 @@ int CreateManagedModelAsset(const char[] modelPath, int type, int ownerUserId, i
         g_fManagedAssetExpires[entity] = GetGameTime() + lifetime;
         g_fManagedAssetNextThink[entity] = GetGameTime();
         g_fManagedAssetNextAttack[entity] = GetGameTime() + ((type == Asset_APC) ? 0.08 : 0.8);
+        g_fManagedAssetNextGrenade[entity] = 0.0;
         g_fManagedAssetNextTargetScan[entity] = GetGameTime();
         g_iManagedAssetSentryLevel[entity] = 0;
         g_iManagedAssetSentryShellAmmo[entity] = 0;
@@ -3926,6 +3931,7 @@ void RemoveManagedAsset(int entity)
     g_iManagedAssetType[entity] = Asset_None;
     g_fManagedAssetHuntUntil[entity] = 0.0;
     g_fManagedAssetNextTargetScan[entity] = 0.0;
+    g_fManagedAssetNextGrenade[entity] = 0.0;
     g_bManagedAPCDropping[entity] = false;
     g_bManagedAPCJumping[entity] = false;
     g_fManagedAPCJumpStartTime[entity] = 0.0;
@@ -4514,6 +4520,60 @@ public bool TraceFilter_APCFire(int entity, int contentsMask, any data)
     return entity != data;
 }
 
+bool IsManagedCombatTarget(int entity)
+{
+    if (entity <= MaxClients || entity >= MW2_MAX_ASSET_ENTS || !g_bManagedAsset[entity])
+        return false;
+    int type = g_iManagedAssetType[entity];
+    return type == Asset_APC || type == Asset_Sentry || type == Asset_Dispenser
+        || type == Asset_Chopper || type == Asset_Gunship
+        || type == Asset_Rocket || type == Asset_Grenade;
+}
+
+// Stock CS:S bots only select player characters as combat enemies. This helper
+// gives our scripted weapons a team-aware target list of managed MW2 props.
+bool FindManagedPropTarget(int team, const float start[3], float range, int ignoreEntity,
+    int &bestTarget, float bestEnd[3])
+{
+    bestTarget = 0;
+    float bestDistance = range;
+    for (int candidate = MaxClients + 1; candidate < MW2_MAX_ASSET_ENTS; candidate++)
+    {
+        if (candidate == ignoreEntity || !IsManagedCombatTarget(candidate)
+            || g_iManagedAssetTeam[candidate] == team || !IsValidEntity(candidate))
+            continue;
+
+        float end[3];
+        GetEntPropVector(candidate, Prop_Data, "m_vecOrigin", end);
+        switch (g_iManagedAssetType[candidate])
+        {
+            case Asset_APC: end[2] += 36.0;
+            case Asset_Sentry: end[2] += 42.0;
+            case Asset_Dispenser: end[2] += 28.0;
+        }
+        float distance = GetVectorDistance(start, end);
+        if (distance >= bestDistance)
+            continue;
+
+        Handle trace = TR_TraceRayFilterEx(start, end, MASK_SHOT, RayType_EndPoint,
+            TraceFilter_APCFire, ignoreEntity);
+        bool visible = false;
+        if (trace != INVALID_HANDLE)
+        {
+            visible = TR_DidHit(trace) && TR_GetEntityIndex(trace) == candidate;
+            delete trace;
+        }
+        if (!visible)
+            continue;
+
+        bestTarget = candidate;
+        bestDistance = distance;
+        for (int axis = 0; axis < 3; axis++)
+            bestEnd[axis] = end[axis];
+    }
+    return bestTarget > 0;
+}
+
 float NormalizeSentryAngle(float angle)
 {
     while (angle > 180.0)
@@ -4575,6 +4635,15 @@ bool FindManagedSentryTarget(int entity, const float start[3], float range, int 
             bestDistance = distance;
             for (int axis = 0; axis < 3; axis++) bestEnd[axis] = visiblePoint[axis];
         }
+    }
+
+    int propTarget;
+    float propEnd[3];
+    if (FindManagedPropTarget(team, start, bestDistance, entity, propTarget, propEnd))
+    {
+        bestTarget = propTarget;
+        for (int axis = 0; axis < 3; axis++)
+            bestEnd[axis] = propEnd[axis];
     }
     return bestTarget > 0;
 }
@@ -4886,6 +4955,16 @@ void FireAPCTurret(int entity, const float origin[3], float now)
             for (int axis = 0; axis < 3; axis++) bestEnd[axis] = end[axis];
         }
     }
+
+    int propTarget;
+    float propEnd[3];
+    if (FindManagedPropTarget(team, start, bestDistance, entity, propTarget, propEnd))
+    {
+        bestTarget = propTarget;
+        for (int axis = 0; axis < 3; axis++)
+            bestEnd[axis] = propEnd[axis];
+    }
+
     if (bestTarget > 0)
     {
         int owner = GetClientOfUserId(g_iManagedAssetOwnerUserId[entity]);
@@ -5142,7 +5221,8 @@ bool StartHelicopterSupport(int owner, const float target[3])
     g_bManagedAssetAttackStarted[helicopter] = true;
     g_fManagedAssetExpires[helicopter] = GetGameTime() + 90.0;
     g_fManagedAssetNextTargetScan[helicopter] = GetGameTime() - phase / 0.48;
-    g_fManagedAssetNextAttack[helicopter] = GetGameTime() + 0.75;
+    g_fManagedAssetNextAttack[helicopter] = GetGameTime() + 0.35;
+    g_fManagedAssetNextGrenade[helicopter] = GetGameTime() + 2.5;
     for (int axis = 0; axis < 3; axis++)
     {
         g_vManagedAssetTarget[helicopter][axis] = ground[axis];
@@ -5467,35 +5547,250 @@ void ApplyManagedBlastAtPoint(int ownerUserId, int team, const float point[3], f
 
 void FireAerialStrafe(int entity, float now)
 {
-    float aircraftOrigin[3];
+    float aircraftOrigin[3], start[3], target[3];
     GetEntPropVector(entity, Prop_Data, "m_vecOrigin", aircraftOrigin);
-    float target[3];
-    for (int axis = 0; axis < 3; axis++) target[axis] = g_vManagedAssetTarget[entity][axis];
+    start[0] = aircraftOrigin[0];
+    start[1] = aircraftOrigin[1];
+    start[2] = aircraftOrigin[2] - 30.0;
+    for (int axis = 0; axis < 3; axis++)
+        target[axis] = g_vManagedAssetTarget[entity][axis];
+
     int team = g_iManagedAssetTeam[entity];
     int owner = GetClientOfUserId(g_iManagedAssetOwnerUserId[entity]);
-    if (owner <= 0 || !IsClientInGame(owner)) owner = 0;
-    for (int victim = 1; victim <= MaxClients; victim++)
+    if (owner <= 0 || !IsClientInGame(owner))
+        owner = 0;
+
+    int fired = 0;
+    for (int victim = 1; victim <= MaxClients && fired < 4; victim++)
     {
         if (!IsValidClient(victim, true) || GetClientTeam(victim) == team)
             continue;
-        float victimOrigin[3];
+        float victimOrigin[3], end[3];
         GetClientAbsOrigin(victim, victimOrigin);
-        if (GetVectorDistance(victimOrigin, target) > 520.0)
+        if (GetVectorDistance(victimOrigin, target) > 950.0)
             continue;
-        float start[3], end[3];
-        start[0] = aircraftOrigin[0]; start[1] = aircraftOrigin[1]; start[2] = aircraftOrigin[2] - 30.0;
         GetClientEyePosition(victim, end);
-        Handle trace = TR_TraceRayFilterEx(start, end, MASK_SHOT, RayType_EndPoint, TraceFilter_APCFire, entity);
+        if (GetVectorDistance(start, end) > 1900.0)
+            continue;
+
+        Handle trace = TR_TraceRayFilterEx(start, end, MASK_SHOT, RayType_EndPoint,
+            TraceFilter_APCFire, entity);
         bool visible = false;
         if (trace != INVALID_HANDLE)
         {
             visible = TR_DidHit(trace) && TR_GetEntityIndex(trace) == victim;
             delete trace;
         }
-        if (visible)
-            SDKHooks_TakeDamage(victim, entity, owner, 7.0, DMG_BULLET);
+        if (!visible)
+            continue;
+
+        SDKHooks_TakeDamage(victim, entity, owner, 9.0, DMG_BULLET);
+        if (g_iAPCTracerSprite > 0)
+        {
+            int color[4];
+            if (team == TEAM_T)
+            {
+                color[0] = 255; color[1] = 72; color[2] = 72; color[3] = 230;
+            }
+            else
+            {
+                color[0] = 72; color[1] = 132; color[2] = 255; color[3] = 230;
+            }
+            TE_SetupBeamPoints(start, end, g_iAPCTracerSprite, 0, 0, 0,
+                0.06, 1.8, 0.5, 0, 0.0, color, 0);
+            TE_SendToAll(0.0);
+        }
+        fired++;
+    }
+
+    // If no enemy infantry is exposed, the helicopter suppresses a visible
+    // enemy MW2 vehicle, turret, aircraft or incoming payload instead.
+    if (fired == 0)
+    {
+        int propTarget;
+        float propEnd[3];
+        if (FindManagedPropTarget(team, start, 2200.0, entity, propTarget, propEnd))
+        {
+            SDKHooks_TakeDamage(propTarget, entity, owner, 28.0, DMG_BULLET);
+            if (g_iAPCTracerSprite > 0)
+            {
+                int color[4];
+                if (team == TEAM_T)
+                {
+                    color[0] = 255; color[1] = 72; color[2] = 72; color[3] = 230;
+                }
+                else
+                {
+                    color[0] = 72; color[1] = 132; color[2] = 255; color[3] = 230;
+                }
+                TE_SetupBeamPoints(start, propEnd, g_iAPCTracerSprite, 0, 0, 0,
+                    0.06, 2.0, 0.6, 0, 0.0, color, 0);
+                TE_SendToAll(0.0);
+            }
+        }
     }
     g_fManagedAssetNextAttack[entity] = now + 0.34;
+}
+
+bool DropSupportHelicopterGrenade(int entity, float now)
+{
+    if (entity <= MaxClients || entity >= MW2_MAX_ASSET_ENTS
+        || !g_bManagedAsset[entity] || g_iManagedAssetAttackMode[entity] != AirAttack_Loitering)
+        return false;
+
+    int team = g_iManagedAssetTeam[entity];
+    float aircraftOrigin[3], anchor[3], cluster[3], ground[3];
+    GetEntPropVector(entity, Prop_Data, "m_vecOrigin", aircraftOrigin);
+    for (int axis = 0; axis < 3; axis++)
+        anchor[axis] = aircraftOrigin[axis];
+    anchor[2] = g_vManagedAssetTarget[entity][2];
+
+    // Only drop when enemy infantry are actually below/near the aircraft's
+    // current orbit position. This avoids wasting grenades at an empty marker.
+    if (!FindVehicleEnemyCluster(team, anchor, 880.0, cluster)
+        || !SnapStrikePointToGround(cluster, ground))
+        return false;
+
+    float height = aircraftOrigin[2] - ground[2];
+    if (height < 180.0)
+        return false;
+    float flightTime = SquareRoot((2.0 * height) / 620.0);
+    if (flightTime < 0.6)
+        flightTime = 0.6;
+
+    float horizontal[3], velocity[3] = {0.0, 0.0, 0.0};
+    horizontal[0] = ground[0] - aircraftOrigin[0];
+    horizontal[1] = ground[1] - aircraftOrigin[1];
+    horizontal[2] = 0.0;
+    float horizontalDistance = GetVectorLength(horizontal);
+    if (horizontalDistance > 900.0)
+        return false;
+    velocity[0] = horizontal[0] / flightTime;
+    velocity[1] = horizontal[1] / flightTime;
+
+    int ownerUserId = g_iManagedAssetOwnerUserId[entity];
+    float angles[3];
+    GetVectorAngles(velocity, angles);
+    int grenade = -1;
+    if (g_iGrenadeModelIndex > 0)
+        grenade = CreateManagedModelAsset(g_sGrenadeModel, Asset_Grenade, ownerUserId,
+            team, aircraftOrigin, angles, 8.0, flightTime + 2.5);
+
+    if (grenade > MaxClients && grenade < MW2_MAX_ASSET_ENTS && IsValidEntity(grenade))
+        SetPayloadData(grenade, ground, velocity, 88.0, 310.0, false);
+    else
+        CreateTimer(flightTime, Timer_DelayedPayloadImpact,
+            CreateDataPackForPayload(ownerUserId, team, ground, 88.0, 310.0, false),
+            TIMER_FLAG_NO_MAPCHANGE);
+
+    return true;
+}
+
+// Stock CS:S bots do not expose a SourceMod enemy-selection callback for
+// arbitrary prop_dynamic entities. This controller gives every armed bot a
+// visible, team-checked anti-asset firing pass when no enemy player is close.
+bool BotHasNearbyVisibleEnemy(int bot, const float start[3], float range)
+{
+    int team = GetClientTeam(bot);
+    for (int enemy = 1; enemy <= MaxClients; enemy++)
+    {
+        if (!IsValidClient(enemy, true) || GetClientTeam(enemy) == team)
+            continue;
+        float end[3];
+        GetClientEyePosition(enemy, end);
+        if (GetVectorDistance(start, end) > range)
+            continue;
+        Handle trace = TR_TraceRayFilterEx(start, end, MASK_SHOT, RayType_EndPoint,
+            TraceFilter_APCFire, bot);
+        bool visible = false;
+        if (trace != INVALID_HANDLE)
+        {
+            visible = TR_DidHit(trace) && TR_GetEntityIndex(trace) == enemy;
+            delete trace;
+        }
+        if (visible)
+            return true;
+    }
+    return false;
+}
+
+float GetBotAntiAssetDamage(int bot)
+{
+    if (!HasEntProp(bot, Prop_Send, "m_hActiveWeapon"))
+        return 0.0;
+    int weapon = GetEntPropEnt(bot, Prop_Send, "m_hActiveWeapon");
+    if (weapon <= MaxClients || !IsValidEntity(weapon))
+        return 0.0;
+    char classname[64];
+    GetEntityClassname(weapon, classname, sizeof(classname));
+
+    if (StrContains(classname, "knife", false) != -1
+        || StrContains(classname, "grenade", false) != -1
+        || StrContains(classname, "c4", false) != -1)
+        return 0.0;
+    if (StrEqual(classname, "weapon_awp", false)) return 58.0;
+    if (StrEqual(classname, "weapon_scout", false)) return 44.0;
+    if (StrEqual(classname, "weapon_g3sg1", false) || StrEqual(classname, "weapon_sg550", false)) return 34.0;
+    if (StrEqual(classname, "weapon_deagle", false)) return 30.0;
+    if (StrEqual(classname, "weapon_m249", false)) return 24.0;
+    if (StrEqual(classname, "weapon_xm1014", false) || StrEqual(classname, "weapon_m3", false)) return 20.0;
+    if (StrContains(classname, "ak47", false) != -1 || StrContains(classname, "m4a1", false) != -1
+        || StrContains(classname, "aug", false) != -1 || StrContains(classname, "sg552", false) != -1
+        || StrContains(classname, "famas", false) != -1 || StrContains(classname, "galil", false) != -1
+        || StrContains(classname, "g3sg1", false) != -1 || StrContains(classname, "sg550", false) != -1)
+        return 22.0;
+    if (StrContains(classname, "mp5", false) != -1 || StrContains(classname, "p90", false) != -1
+        || StrContains(classname, "mac10", false) != -1 || StrContains(classname, "ump45", false) != -1)
+        return 16.0;
+    if (StrContains(classname, "glock", false) != -1 || StrContains(classname, "usp", false) != -1
+        || StrContains(classname, "p228", false) != -1 || StrContains(classname, "fiveseven", false) != -1)
+        return 13.0;
+    return (StrContains(classname, "weapon_", false) == 0) ? 14.0 : 0.0;
+}
+
+void TickBotAssetAwareness(float now)
+{
+    for (int bot = 1; bot <= MaxClients; bot++)
+    {
+        if (!IsValidClient(bot, true) || !IsFakeClient(bot)
+            || (GetClientTeam(bot) != TEAM_CT && GetClientTeam(bot) != TEAM_T)
+            || now < g_fBotAssetNextFire[bot])
+            continue;
+
+        float start[3];
+        GetClientEyePosition(bot, start);
+        // Let the normal CS:S bot AI handle nearby infantry fights. The scripted
+        // anti-asset pass activates when no exposed enemy player is close.
+        if (BotHasNearbyVisibleEnemy(bot, start, 720.0))
+            continue;
+
+        float damage = GetBotAntiAssetDamage(bot);
+        if (damage <= 0.0)
+            continue;
+
+        int target;
+        float end[3];
+        if (!FindManagedPropTarget(GetClientTeam(bot), start, 2400.0, bot, target, end))
+            continue;
+
+        SDKHooks_TakeDamage(target, bot, bot, damage, DMG_BULLET);
+        if (g_iAPCTracerSprite > 0)
+        {
+            int color[4];
+            if (GetClientTeam(bot) == TEAM_T)
+            {
+                color[0] = 255; color[1] = 72; color[2] = 72; color[3] = 230;
+            }
+            else
+            {
+                color[0] = 72; color[1] = 132; color[2] = 255; color[3] = 230;
+            }
+            TE_SetupBeamPoints(start, end, g_iAPCTracerSprite, 0, 0, 0,
+                0.07, 1.5, 0.5, 0, 0.0, color, 0);
+            TE_SendToAll(0.0);
+        }
+        g_fBotAssetNextFire[bot] = now + GetRandomFloat(0.35, 0.60);
+    }
 }
 
 void ApplyAerialStrafe(int client, const float point[3], int bursts)
@@ -5508,6 +5803,11 @@ void ApplyAerialStrafe(int client, const float point[3], int bursts)
 public Action Timer_ManagedAssets(Handle timer)
 {
     float now = GetGameTime();
+    if (now >= g_fNextBotAssetScan)
+    {
+        TickBotAssetAwareness(now);
+        g_fNextBotAssetScan = now + 0.25;
+    }
     for (int entity = MaxClients + 1; entity < MW2_MAX_ASSET_ENTS; entity++)
     {
         if (!g_bManagedAsset[entity])
@@ -5579,7 +5879,14 @@ void TickAircraft(int entity, float now)
         if (now >= g_fManagedAssetNextAttack[entity])
         {
             FireAerialStrafe(entity, now);
-            g_fManagedAssetNextAttack[entity] = now + 1.0;
+            g_fManagedAssetNextAttack[entity] = now + 0.45;
+        }
+        if (now >= g_fManagedAssetNextGrenade[entity])
+        {
+            if (DropSupportHelicopterGrenade(entity, now))
+                g_fManagedAssetNextGrenade[entity] = now + GetRandomFloat(5.0, 7.0);
+            else
+                g_fManagedAssetNextGrenade[entity] = now + 2.0;
         }
         return;
     }
