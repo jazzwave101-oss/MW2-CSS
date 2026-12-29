@@ -67,7 +67,7 @@ Write-Host "Syncing current CS:S x64 SDK..." -ForegroundColor Cyan
 Sync-PinnedRepo $Hl2SdkRoot "https://github.com/alliedmodders/hl2sdk.git" $Hl2SdkCommit
 
 Write-Host "Syncing Metamod:Source headers..." -ForegroundColor Cyan
-Sync-PinnedRepo $MetamodRoot "https://github.com/alliedmodders/metamod-source.git" $MetamodCommit
+Sync-PinnedRepo $MetamodRoot "https://github.com/alliedmodders/metamod-source.git" $MetamodCommit -Submodules
 
 $SafetyHookHeader = Join-Path $SourceModRoot "public\safetyhook\include\safetyhook.hpp"
 $ModernDetourHeader = Join-Path $SourceModRoot "public\CDetour\detours.h"
@@ -159,9 +159,14 @@ $includeBlock = [regex]::Replace($includeBlock, '(?m)^\s*CDetour\s*\r?\n', '')
 $smPublic = (Join-Path $SourceModRoot "public").Replace('\','/')
 $safetyHookInclude = (Join-Path $SourceModRoot "public\safetyhook\include").Replace('\','/')
 $modernDetourInclude = (Join-Path $SourceModRoot "public\CDetour").Replace('\','/')
+$metamodKHookInclude = (Join-Path $MetamodRoot "third_party\khook\include").Replace('\','/')
+if (-not (Test-Path (Join-Path $metamodKHookInclude "khook.hpp"))) {
+    throw "Metamod KHook submodule was not initialized correctly."
+}
 $includeBlock += [Environment]::NewLine + '        "' + $smPublic + '"'
 $includeBlock += [Environment]::NewLine + '        "' + $modernDetourInclude + '"'
 $includeBlock += [Environment]::NewLine + '        "' + $safetyHookInclude + '"'
+$includeBlock += [Environment]::NewLine + '        "' + $metamodKHookInclude + '"'
 $cmake = $cmake.Substring(0, $includeStart) + $includeBlock + $cmake.Substring($includeEnd)
 
 # Place the DLL in SourceMod's x64 extension search directory.
