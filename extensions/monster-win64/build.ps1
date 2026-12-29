@@ -589,6 +589,21 @@ Set-Content -LiteralPath $SignFuncSource -Value $signText -Encoding utf8NoBOM
 # without changing object layout or the virtual table.
 $StudioHeaderPath = Join-Path $Hl2SdkRoot "public\studio.h"
 $studioHeader = Get-Content -LiteralPath $StudioHeaderPath -Raw
+$studioClassMatch = [regex]::Match($studioHeader, 'class\s+CStudioHdr\s*\{')
+if (-not $studioClassMatch.Success) {
+    throw "Could not locate the CStudioHdr class in studio.h."
+}
+$studioClassStart = $studioClassMatch.Index
+$studioClassTail = $studioHeader.Substring($studioClassStart)
+$classEndMatch = [regex]::Match($studioClassTail, '(?m)^\};\s*$')
+if (-not $classEndMatch.Success) {
+    throw "Could not locate the end of CStudioHdr in studio.h."
+}
+$studioClassLength = $classEndMatch.Index + $classEndMatch.Length
+$studioClassText = $studioClassTail.Substring(0, $studioClassLength)
+$studioHeaderPrefix = $studioHeader.Substring(0, $studioClassStart)
+$studioHeaderSuffix = $studioClassTail.Substring($studioClassLength)
+
 $studioHeaderPatches = @(
     @{ Pattern = 'mstudioanimdesc_t\s*&pAnimdesc\(\s*int i\s*\);'; Replacement = 'mstudioanimdesc_t &pAnimdesc( int i ) const;' },
     @{ Pattern = 'mstudioseqdesc_t\s*&pSeqdesc\(\s*int iSequence\s*\);'; Replacement = 'mstudioseqdesc_t &pSeqdesc( int iSequence ) const;' },
@@ -601,12 +616,13 @@ $studioHeaderPatches = @(
     @{ Pattern = 'const mstudioposeparamdesc_t\s*&pPoseParameter\(\s*int i\s*\);'; Replacement = 'const mstudioposeparamdesc_t &pPoseParameter( int i ) const;' }
 )
 foreach ($patch in $studioHeaderPatches) {
-    $matches = [regex]::Matches($studioHeader, $patch.Pattern)
+    $matches = [regex]::Matches($studioClassText, $patch.Pattern)
     if ($matches.Count -ne 1) {
-        throw "Expected exactly one studio.h declaration for pattern $($patch.Pattern); found $($matches.Count)."
+        throw "Expected exactly one CStudioHdr declaration for pattern $($patch.Pattern); found $($matches.Count)."
     }
-    $studioHeader = [regex]::Replace($studioHeader, $patch.Pattern, $patch.Replacement)
+    $studioClassText = [regex]::Replace($studioClassText, $patch.Pattern, $patch.Replacement)
 }
+$studioHeader = $studioHeaderPrefix + $studioClassText + $studioHeaderSuffix
 Set-Content -LiteralPath $StudioHeaderPath -Value $studioHeader -Encoding utf8NoBOM
 
 # Sanity check: no IA-32 detour engine or Linux-only build flags should remain.
