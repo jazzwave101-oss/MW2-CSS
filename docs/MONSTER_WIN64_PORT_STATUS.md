@@ -149,3 +149,12 @@ The upstream startup path was traced to identify which x86 values must be replac
 The next implementation stage is therefore not simply to change four vtable numbers. It is to replace the active function signatures and rebuild/validate the global and allocator address mappings against the exact server DLL fingerprint above. Keep the runtime guard enabled until all active initialization dependencies and the NPC spawn/AI path are verified.
 
 The Doctrines SourcePawn code already owns the reinforcement lifecycle and creates `npc_zombie` / `npc_antlionguard` by classname once those factories are registered. Its dependency messages have been updated to describe the Windows x64 port accurately; the default `sm_cssmw2_hl2npc_enabled` value remains `0`.
+
+The upstream registration path was verified in `Monster/npc_zombie.cpp`, `Monster/npc_antlionguard.cpp`, `CEntity/IEntityFactory.h`, and `CEntity/CEntityManager.cpp`:
+
+- `CZombie` is bound to `npc_zombie` with `LINK_ENTITY_TO_CUSTOM_CLASS(npc_zombie, cycler, CZombie)`; `CNPC_AntlionGuard` is bound the same way to `npc_antlionguard`.
+- The macro creates a custom factory that registers the NPC classname with the entity-factory dictionary obtained from `servertools->GetEntityFactoryDictionary()`, using the engine's `cycler` factory as the base networkable factory.
+- `CEntityManager::Init` walks the static custom-factory list and installs each factory before entity creation. The `EntityFactory` gamedata signature is in a disabled `#if 0` block in the active implementation; it is not required by that initialization path.
+- The actual class bodies for both NPCs are compiled into the extension. This is why the server DLL's lack of built-in `npc_zombie` and `npc_antlionguard` class strings is expected, and why merely precaching HL2 assets cannot replace the native extension.
+
+This source-to-engine path matches the existing Doctrines use of `CreateEntityByName`. Once native startup, factory installation, and AI initialization pass on x64, the existing reinforcement manager can use the registered classes without a new SourcePawn-side factory API.
