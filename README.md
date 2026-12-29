@@ -4,7 +4,7 @@ A Counter-Strike: Source (Source 1) gameplay project bringing MW2-style killstre
 
 ## Current development state
 
-The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`; the current working source is v0.7.6-dev8. GitHub Actions run #86 compiled v0.7.6-dev7 with SourceMod 1.13.0.7481: **0 errors, 252 warnings**. The changes are in draft PR #6; APC landing, bot loadout use, shield operation and new air-support behaviour still require Windows x64 live testing.
+The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`; the current working source is v0.7.6-dev9. GitHub Actions run #86 compiled v0.7.6-dev7 with SourceMod 1.13.0.7481: **0 errors, 252 warnings**. The changes are in draft PR #6; APC landing, bot loadout use, shield operation and new air-support behaviour still require Windows x64 live testing.
 
 ## v0.7.4 native gameplay stability pass
 
