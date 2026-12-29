@@ -32,7 +32,7 @@
 ## Kill progression and bot AI
 
 - Enemy `player_death` events award Conventional kill progress or Support War Credits to the attacker, including ordinary CS:S bots.
-- Death preserves fractional Conventional progress, earned reward stock and unused War Machine shells. Support War Credits also remain intact; these progression/reward counters carry across lives and rounds.
+- Each death halves unspent Conventional kill progress. Earned reward stock and unused War Machine shells remain intact, and Support War Credits are not reduced by death. Progress and rewards continue to carry across rounds.
 - Ordinary quota bots and managed reinforcements use role-aware automatic reward/Support logic. The fourth Conventional reward remains excluded from bot AI to avoid recursive reinforcement waves.
 - `!mw2_botdiag` remains available for alive-bot, primary-weapon, role and doctrine diagnostics.
 
