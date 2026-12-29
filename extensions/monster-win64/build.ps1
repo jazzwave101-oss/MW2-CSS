@@ -458,6 +458,14 @@ $vtableHook = $vtableHook.Replace($oldVTablePatch, $newVTablePatch)
 $vtableHook = $vtableHook.Replace($oldVTableRestore, $newVTableRestore)
 Set-Content -LiteralPath $VTableHookFile -Value $vtableHook -Encoding utf8NoBOM
 
+# MSVC's equivalent of GCC's diagnostic-only __PRETTY_FUNCTION__ token.
+$AmmoCrateFile = Join-Path $NpcRoot "Custom\item_ammo_crate.cpp"
+$ammoCrate = Get-Content -LiteralPath $AmmoCrateFile -Raw
+if ($ammoCrate.Contains("__PRETTY_FUNCTION__")) {
+    $ammoCrate = $ammoCrate.Replace("__PRETTY_FUNCTION__", "__FUNCSIG__")
+    Set-Content -LiteralPath $AmmoCrateFile -Value $ammoCrate -Encoding utf8NoBOM
+}
+
 # C++20 made "concept" a reserved keyword. The 2011 NPC source uses this
 # identifier in speech/behavior parameters and locals. Rename the token in
 # the generated source copy so the C++23 SafetyHook dependency can compile.
