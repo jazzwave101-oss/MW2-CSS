@@ -100,6 +100,16 @@ The object candidate was corroborated in three independent ways:
 
 The x64 port build script now contains an exact-build resolver for this instance. It checks the server PE machine, COFF timestamp, image size, CodeView GUID/age, the three vtable RVAs, and uniqueness of the vptr triplet in the writable `.data` section before using the object. For the Windows x64 build, it uses that object plus `IPhysics::GetActiveEnvironmentByIndex(0)->IsInSimulation()` to implement the old `PhysIsInCallback` behavior, and skips the obsolete x86 `g_Collisions` gamedata lookup. If the module does not match the exact supplied server build, initialization fails safely. This code change is committed, and its native CI build is pending; it has not been runtime-tested in CS:S.
 
+## CBaseEntityOutput::FireOutput x64 candidate
+
+The next active function signature in CEntityManager::Init is the legacy Windows FireOutput entry. The supplied server binary contains a strongly matching implementation at image RVA 0x164C00 (VA 0x180164C00):
+
+- The exact 42-byte entry sequence `48 8B C4 48 89 50 10 48 89 48 08 41 54 41 55 41 56 41 57 48 81 EC C8 01 00 00 4C 8B 71 18 45 33 ED 4D 8B F9 4D 8B E0 4D 85 F6` occurs once in the file, at raw offset 0x164000, which maps to RVA 0x164C00 in the .text section.
+- The x64 prologue saves the fifth argument from the stack, uses RCX as the CBaseEntityOutput *this pointer, and preserves R8/R9 as the activator and caller. The body treats the aggregate variant_t argument as an indirect pointer in RDX, consistent with the x64 MSVC ABI for this parameter type.
+- The method body reads the output action list from [this+0x18], iterates it, processes event delay and finite-fire counter at action offset 0x1C, and references the diagnostic string `Removing from action list` (RVA 0x4B4ED8). These operations match the pinned SDK implementation of CBaseEntityOutput::FireOutput(variant_t, CBaseEntity *, CBaseEntity *, float).
+- The PE exception directory has a runtime-function entry beginning at RVA 0x164C00 and a chained body range beginning at RVA 0x164C30 and ending at 0x165222, consistent with the split prologue/body layout.
+
+This is a high-confidence mapping for the second active x86 signature. The planned port patch is to reuse the same server PE/CodeView identity gate as the collision-global resolver, compare the exact entry bytes at RVA 0x164C00, then assign that address to the x64 FireOutputFuncType. The old gamedata pattern remains in use for non-x64 builds only. Do not remove the overall runtime guard until the remaining global, allocator, vtable, and data-layout dependencies are handled.
 The extension's overall runtime guard remains active. This removes one verified x86 signature/global dependency, but the separate `FireOutput` signature and the many other engine globals, allocators, vtables, and data layouts still need x64 recovery.
 
 This extraction validates the basic MSVC x64 COL/CHD/BCD RVA interpretation. It does **not** identify private method names or function prototypes, and it does not supply the hundreds of function and global-variable mappings required by the old extension's GameConfig. The custom NPC class implementations such as `npc_zombie` and `npc_antlionguard` are compiled into the extension itself, not exposed as native concrete classes by these RTTI entries.
