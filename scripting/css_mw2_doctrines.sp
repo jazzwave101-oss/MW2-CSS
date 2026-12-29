@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.6-dev9"
+#define PLUGIN_VERSION "0.7.6-dev10"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -3650,10 +3650,15 @@ void PrecacheMW2Models()
         g_iGrenadeModelIndex = PrecacheMW2ModelPath(g_sGrenadeModel, "CS:S grenade fallback for bomber payloads");
     }
 
-    LogMessage("[CSS-MW2] Models ready: APC=%d sentry=%d field=%d dispenser=%d chopper=%d gunship=%d dropship=%d barrel=%d CombineSMG=%d CombineShotgun=%d rocket=%d grenade=%d.",
-        g_iAPCModelIndex, g_iSentryModelIndex, g_iTurretModelIndex, g_iDispenserModelIndex,
-        g_iChopperModelIndex, g_iGunshipModelIndex, g_iDropshipModelIndex, g_iBarrelModelIndex,
-        g_iCombineSMGModelIndex, g_iCombineShotgunModelIndex, g_iRocketModelIndex, g_iGrenadeModelIndex);
+    // Keep each LogMessage below SourcePawn's variadic native parameter limit.
+    // The previous single call supplied 12 formatted values and could throw
+    // "String formatted incorrectly - parameter 10 (total 9)" on the server.
+    LogMessage("[CSS-MW2] Models ready (1/2): APC=%d sentry=%d field=%d dispenser=%d chopper=%d gunship=%d.",
+        g_iAPCModelIndex, g_iSentryModelIndex, g_iTurretModelIndex,
+        g_iDispenserModelIndex, g_iChopperModelIndex, g_iGunshipModelIndex);
+    LogMessage("[CSS-MW2] Models ready (2/2): dropship=%d barrel=%d CombineSMG=%d CombineShotgun=%d rocket=%d grenade=%d.",
+        g_iDropshipModelIndex, g_iBarrelModelIndex, g_iCombineSMGModelIndex,
+        g_iCombineShotgunModelIndex, g_iRocketModelIndex, g_iGrenadeModelIndex);
 }
 
 // -----------------------------------------------------------------------------
