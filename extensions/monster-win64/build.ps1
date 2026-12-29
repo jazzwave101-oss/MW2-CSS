@@ -466,6 +466,7 @@ namespace
 constexpr uint32_t kCssServerTimestamp = 0x6B219DE2;
 constexpr uint32_t kCssServerImageSize = 0x008C0000;
 constexpr uint32_t kCollisionEventObjectRva = 0x006A8E90;
+constexpr size_t kCollisionEventObjectSize = 536;
 constexpr uint32_t kCollisionEventVtableRvas[3] = { 0x0051DD40, 0x0051DDA0, 0x0051DDD0 };
 
 bool IsExpectedCssServerBuild(HMODULE module)
@@ -529,7 +530,7 @@ bool ResolveEngineCollisionEvent(CCollisionEvent **result)
 
     const uintptr_t base = reinterpret_cast<uintptr_t>(server);
     auto *object = reinterpret_cast<CCollisionEvent *>(base + kCollisionEventObjectRva);
-    if (kCollisionEventObjectRva + sizeof(CCollisionEvent) > kCssServerImageSize)
+    if (kCollisionEventObjectRva + kCollisionEventObjectSize > kCssServerImageSize)
         return false;
 
     const auto *vptrs = reinterpret_cast<const uintptr_t *>(object);
@@ -554,7 +555,7 @@ bool ResolveEngineCollisionEvent(CCollisionEvent **result)
             break;
         }
     }
-    if (dataStart == 0 || dataSize < sizeof(CCollisionEvent))
+    if (dataStart == 0 || dataSize < kCollisionEventObjectSize)
         return false;
 
     size_t matches = 0;
