@@ -250,6 +250,17 @@ foreach ($config in @("DEBUG", "RELEASE", "RELWITHDEBINFO", "MINSIZEREL")) {
     $cmake += [Environment]::NewLine + 'set_target_properties(npcs-in-css PROPERTIES RUNTIME_OUTPUT_DIRECTORY_' + $config + ' "' + $portOutput + '" LIBRARY_OUTPUT_DIRECTORY_' + $config + ' "' + $portOutput + '")'
 }
 
+# Emit the exact MSVC x64 layout for the engine-owned CCollisionEvent mirror.
+# This is a one-build reconnaissance aid used to validate the m_inCallback offset
+# against the class declaration compiled with the same pinned x64 HL2SDK headers.
+if ($cmake -notmatch 'CEntity/physics\.cpp') {
+    throw "Could not find CEntity/physics.cpp for the CCollisionEvent layout report."
+}
+if ($cmake -match 'd1reportSingleClassLayoutCCollisionEvent') {
+    throw "The CCollisionEvent layout report flag is already present."
+}
+$cmake += [Environment]::NewLine + 'set_source_files_properties(CEntity/physics.cpp PROPERTIES COMPILE_OPTIONS "/d1reportSingleClassLayoutCCollisionEvent")' + [Environment]::NewLine
+
 Set-Content -LiteralPath $CMakeFile -Value $cmake -Encoding utf8NoBOM
 
 # The upstream Linux symbol resolver uses dladdr/dlopen. Windows uses byte
