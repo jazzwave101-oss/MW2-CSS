@@ -52,3 +52,32 @@ If the PDB is not present in the normal CS:S installation, the user can search t
 ## Build status relationship
 
 This analysis does not change the runtime safety gate. The current Windows x64 native-extension branch remains compile/port development only. Its build now pins a pre-KHook Metamod revision that retains the legacy SourceHook headers the upstream extension includes. A successful DLL build would not by itself validate the engine hooks.
+
+
+## MSVC x64 RTTI and vtable extraction
+
+The supplied image's MSVC RTTI has been independently parsed from its .rdata and .data sections. This confirms the x64 Complete Object Locator (COL) layout used by the new reader:
+
+- COL signature is `1`.
+- The COL stores RVAs for the TypeDescriptor and ClassHierarchyDescriptor.
+- The COL includes `pSelf`; the module base is recovered as `COL address - pSelf RVA`.
+- The ClassHierarchyDescriptor and BaseClassDescriptor records use 32-bit RVAs and 32-bit PMD fields.
+- TypeDescriptors are present in the writable data section and contain a pointer to the MSVC `type_info` vftable followed by the decorated class name.
+
+The exact server binary reports the following RTTI hierarchies and primary vtable addresses. Vtable slot counts below are the consecutive pointers resolving into the server's executable section before the next non-code entry; they are extracted from this binary, not copied from the x86 gamedata.
+
+| Class | Primary vtable RVA | COL RVA | Consecutive code entries | Hierarchy entries |
+|---|---:|---:|---:|---:|
+| `CAI_BaseNPC` | `0x47E3E0` | `0x5DABD0` | 501 | 11 |
+| `CAI_Navigator` | `0x494E98` | `0x5DD048` | 22 | 4 |
+| `CBaseEntity` | `0x4A46E8` | `0x5DF898` | 195 | 4 |
+| `CBaseAnimating` | `0x49E278` | `0x5DED28` | 223 | 5 |
+| `CBaseCombatCharacter` | `0x4A02E0` | `0x5DEFD8` | 328 | 8 |
+
+The `CAI_BaseNPC` inheritance chain parsed from this binary is:
+
+`CAI_BaseNPC -> CBaseCombatCharacter -> CBaseFlex -> CBaseAnimatingOverlay -> CBaseAnimating -> CBaseEntity -> IServerEntity -> IServerUnknown -> IHandleEntity -> CAI_DefMovementSink -> IAI_MovementSink`.
+
+The parser also located secondary vftables for multiply inherited classes; for example `CAI_Navigator` has a secondary vftable at RVA `0x494F50` associated with COL RVA `0x5DD0D8` (COL object offset 16). These secondary vftables matter when using object pointers that refer to a base subobject rather than the primary vftable.
+
+This extraction validates the basic MSVC x64 COL/CHD/BCD RVA interpretation. It does **not** identify private method names or function prototypes, and it does not supply the hundreds of function and global-variable mappings required by the old extension's GameConfig. The custom NPC class implementations such as `npc_zombie` and `npc_antlionguard` are compiled into the extension itself, not exposed as native concrete classes by these RTTI entries.
