@@ -36,6 +36,15 @@
 - Ordinary quota bots and managed reinforcements use role-aware automatic reward/Support logic. The fourth Conventional reward remains excluded from bot AI to avoid recursive reinforcement waves.
 - `!mw2_botdiag` remains available for alive-bot, primary-weapon, role and doctrine diagnostics.
 
+## Managed-asset combat and bot anti-asset fire
+
+- The SAS Support Helicopter loiters over its marked area, strafes up to four visible enemy players per pass, and drops a scripted HE grenade toward a nearby enemy cluster every 5–7 seconds when a valid cluster is found.
+- The helicopter can also fire on a visible hostile managed asset when no enemy infantry are exposed in its current strafe pass.
+- APC turrets and managed sentries can acquire visible hostile managed assets as targets in addition to enemy players.
+- Ordinary CS:S bots and MW2 reinforcement bots receive a team-aware scripted anti-asset firing pass. When no exposed enemy player is within 720 units, an armed bot can fire at the nearest visible hostile APC, sentry, dispenser, aircraft/bomber, rocket or grenade within 2,400 units. The pass applies bullet damage attributed to the bot and draws a team-colored tracer.
+- This is a SourcePawn combat simulation layered over stock CS:S bots. It does not modify Valve's native bot enemy-selection list, make bots pathfind toward props, or force their normal AI to abandon a nearby player fight. Team checks prevent bots from shooting friendly managed assets.
+- This behavior is compile-verified; live gameplay, aircraft targeting, grenade drops and bot anti-asset balance still require in-game testing.
+
 ## Support Sniper rifle damage
 
 - The Support Sniper damage multiplier applies to assault rifles and automatic sniper rifles: M4A1, AK-47, AUG, SG552, FAMAS, Galil, G3SG1 and SG550.
