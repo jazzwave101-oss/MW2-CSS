@@ -80,12 +80,14 @@ foreach ($required in @($SafetyHookHeader, $ModernDetourHeader, $ModernDetourSou
 
 # The upstream extension's home-grown detour implementation emits IA-32
 # trampolines. Replace it with SourceMod's SafetyHook-backed CDetour API.
-Get-ChildItem -Path $NpcRoot -Recurse -File -Include *.cpp,*.h | ForEach-Object {
-    $text = Get-Content -LiteralPath $_.FullName -Raw
+$sourceFiles = Get-ChildItem -Path $NpcRoot -Recurse -File -Include *.cpp,*.h
+foreach ($sourceFile in $sourceFiles) {
+    $text = [System.IO.File]::ReadAllText($sourceFile.FullName)
+    if ([string]::IsNullOrEmpty($text)) { continue }
     $updated = $text.Replace('#include "CDetour/detours.h"', '#include <detours.h>')
     $updated = $updated.Replace('#include "CDetour/detourhelpers.h"', '#include <detourhelpers.h>')
     if ($updated -ne $text) {
-        Set-Content -LiteralPath $_.FullName -Value $updated -Encoding utf8NoBOM
+        Set-Content -LiteralPath $sourceFile.FullName -Value $updated -Encoding utf8NoBOM
     }
 }
 
