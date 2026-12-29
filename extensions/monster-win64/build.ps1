@@ -308,6 +308,17 @@ if ($manager -match '\(unsigned int\)\s*(the_sp|npc->sp_runtime)') {
 }
 Set-Content -LiteralPath $CustomManagerFile -Value $manager -Encoding utf8NoBOM
 
+# CEntityManager also hashes vtable addresses as 32-bit unsigned integers.
+$EntityManagerFile = Join-Path $NpcRoot "CEntity\CEntityManager.cpp"
+$entityManager = Get-Content -LiteralPath $EntityManagerFile -Raw
+$entityManager = [regex]::Replace($entityManager,
+    'char vtable\[20\];\s*_snprintf\(vtable, sizeof\(vtable\), "%x", \(unsigned int\) \*\(void \*\*\)pEntity\);',
+    'char vtable[2 * sizeof(void *) + 3];' + [Environment]::NewLine + '	_snprintf(vtable, sizeof(vtable), "%p", *(void **)pEntity);')
+if ($entityManager -match '\(unsigned int\)\s*\*\(void \*\*\)pEntity') {
+    throw "A 32-bit-truncating vtable pointer cast remains in CEntityManager.cpp."
+}
+Set-Content -LiteralPath $EntityManagerFile -Value $entityManager -Encoding utf8NoBOM
+
 # Sanity check: no IA-32 detour engine or Linux-only build flags should remain.
 if ($cmake -match 'asm/asm\.c|(?m)^\s*CDetour/detours\.cpp|\-m32|\-msse|\-Wl,|error\(fixme\)') {
     throw "Legacy 32-bit/Linux compiler or detour configuration remains in patched CMakeLists.txt."
