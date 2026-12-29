@@ -483,6 +483,20 @@ if ($conceptFilesChanged -eq 0) {
     throw "Could not locate any legacy 'concept' identifiers in the upstream C++ sources."
 }
 
+# The 64-bit HL2SDK already defines AI_TaskFailureCode_t as intp (pointer-sized).
+# Upstream hard-codes it to int, which conflicts with the SDK and would also
+# truncate MakeFailCode(string) pointer payloads on Win64.
+$AiComponentFile = Join-Path $NpcRoot "CEntity\\AI\\CAI_component.h"
+$aiComponent = Get-Content -LiteralPath $AiComponentFile -Raw
+$legacyTaskFailureAlias = "typedef int AI_TaskFailureCode_t;"
+if (-not $aiComponent.Contains($legacyTaskFailureAlias)) {
+    throw "Could not locate the upstream 32-bit AI_TaskFailureCode_t alias."
+}
+$aiComponent = $aiComponent.Replace(
+    $legacyTaskFailureAlias,
+    "// Use AI_TaskFailureCode_t from the HL2SDK (intp on x64).")
+Set-Content -LiteralPath $AiComponentFile -Value $aiComponent -Encoding utf8NoBOM
+
 # Sanity check: no IA-32 detour engine or Linux-only build flags should remain.
 if ($cmake -match 'asm/asm\.c|(?m)^\s*CDetour/detours\.cpp|\-m32|\-msse|\-Wl,|error\(fixme\)') {
     throw "Legacy 32-bit/Linux compiler or detour configuration remains in patched CMakeLists.txt."
