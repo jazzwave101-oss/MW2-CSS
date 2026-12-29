@@ -4,7 +4,7 @@ A Counter-Strike: Source (Source 1) gameplay project bringing MW2-style killstre
 
 ## Current development state
 
-The current development branch is `feature/cssdm-mw2-objective-respawn`; the Doctrines plugin is v0.7.6-dev9. GitHub Actions run #92 compiled it with SourceMod 1.13.0.7527: **0 errors, 253 warnings**. The 50% Conventional death penalty is compile-verified and still needs Windows x64 gameplay testing.
+The current development branch is `feature/cssdm-mw2-objective-respawn`; the Doctrines plugin is v0.7.6-dev14. This build adds a latched APC guard fallback after blocked-route recovery fails. Compile validation is pending; Windows x64 gameplay testing is still required.
 
 ## v0.7.4 native gameplay stability pass
 
@@ -22,16 +22,16 @@ The current development branch is `feature/cssdm-mw2-objective-respawn`; the Doc
 - **Sentry model paths:** TF2 Level 3 sentry uses `sm_cssmw2_model_sentry`; the basic field turret now has its own `sm_cssmw2_model_turret` path. `!mw2_assetdiag` reports each local model path and its precache index.
 - **Hunter-Killer:** now launches an orange managed missile payload and applies damage at impact. A delayed visual-beam fallback keeps the strike functional if its missile model is missing.
 - **Demolition Strike:** target coordinates are snapped to ground, and Mixed Assault rocket/grenade spread is reduced to keep its 18 payloads closer to the selected target.
-- **APC insertion:** the APC is created 720 units above a clear spawn point and scripted down to the landing point before it starts moving. The visual now uses the stock CS:S Militia van (`models/props/cs_militia/van.mdl`) at 35% scale, roughly a large-crate-sized footprint, with a separate 44 × 28 × 36 navigation hull. When blocked by low cover, it performs a short animated jump arc (84 units high, 128 units forward) instead of instantly teleporting over the obstacle. Route navigation is still scripted SourcePawn steering, not TF2 native NextBot navigation; the new drop/hull behaviour requires live testing.
+- **APC insertion:** the APC is created 720 units above a clear spawn point and scripted down to the landing point before it starts moving. The visual now uses the stock CS:S Militia van (`models/props/cs_militia/van.mdl`) at 35% scale, roughly a large-crate-sized footprint, with a separate 44 × 28 × 36 navigation hull. When blocked by low cover, it performs a short animated jump arc (84 units high, 128 units forward) instead of instantly teleporting over the obstacle. After nine seconds of failed movement and recovery attempts, it now latches into a stationary guard mode at its last reachable position; nearby enemy scans cannot restart the route, and the turret remains active. Route navigation is still scripted SourcePawn steering, not TF2 native NextBot navigation.
 - **Team balance:** `sm_cssmw2_disable_engine_autobalance 1` disables `mp_autoteambalance` and `mp_limitteams` while the plugin is active, then restores their previous values when it unloads.
 - **Agent selection:** living players can choose a different CS:S agent during buy time; the skin is queued for their next spawn/round. `kill` and `explode` are blocked during buy time, and the recurring doctrine popup is replaced by an agent-change hint.
 - **Strike ambience:** helicopter call-ins use CS:S `ambient/overhead/hel1.wav` / `hel2.wav`; Gunship/plane call-ins use `plane1.wav`, `plane2.wav` or `plane3.wav`.
-- **HL2 NPCs:** the real HL2 NPC reinforcement cvar remains disabled (`sm_cssmw2_hl2npc_enabled 0`). The current Windows x64 listen-server build does not include the required Windows-native NPC extension.
+- **HL2 NPCs:** the real HL2 NPC reinforcement cvar remains disabled (`sm_cssmw2_hl2npc_enabled 0`). The NPCs-in-CS:S extension maintainer's latest posted update (September 25, 2024) says the extension supports Linux only; the current Windows x64 listen server cannot enable it by changing the cvar. A Windows native-extension/gamedata port is required. On a compatible Linux server, install the extension, gamedata and `monster_core.smx`, verify they load, then set `sm_cssmw2_hl2npc_enabled 1`.
 
 ## Preserved gameplay systems
 
 - `!ks` opens Conventional killstreaks or Support perks; `!perks` remains an alias.
-- Conventional kill progress is halved on each death; already-earned reward stock and unused War Machine shells persist, as do Support War Credits. Phoenix Tactical C4 Distribution gives connected living Terrorists a bomb immediately and connected dead Terrorists one on their next spawn in the same round. Team role mapping and doctrine abilities remain.
+- Conventional kill progress carries across lives/rounds and resets after all four configured reward thresholds are reached; on death, only half of the current life's kills in the active cycle are removed. Already-earned reward stock and unused War Machine shells persist, as do Support War Credits. Phoenix Tactical C4 Distribution gives connected living Terrorists a bomb immediately and connected dead Terrorists one on their next spawn in the same round. Team role mapping and doctrine abilities remain.
 - Scout War Machine uses M1 to fire five explosive shells on a 0.65-second cooldown.
 - The TF2-inspired Level 3 sentry controller, hit-based servicing, Engineer dispenser, APC, Helicopter and Gunship systems remain.
 - Managed reinforcements keep their role visuals, 300 HP, doctrine selection and expiry behavior, with explicit loadouts. Alien Invasion creates four T-aligned CS:S bots (two SMG, two shotgun) dropped over the chosen area; they are not native HL2 Combine NPCs.
@@ -64,6 +64,7 @@ No Valve-owned model, material, sound, particle or map binaries are committed he
 - `CHANGELOG_v0.7.6-dev11.md`
 - `CHANGELOG_v0.7.6-dev12.md`
 - `CHANGELOG_v0.7.6-dev13.md`
+- `CHANGELOG_v0.7.6-dev14.md`
 
 ## Compatibility boundaries
 
