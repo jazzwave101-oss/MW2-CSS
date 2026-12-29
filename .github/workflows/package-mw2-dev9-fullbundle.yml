@@ -4,10 +4,6 @@ on:
   push:
     paths:
       - ".github/workflows/package-mw2-dev9-fullbundle.yml"
-      - "scripting/**"
-      - "cfg/**"
-      - "configs/**"
-      - "CHANGELOG_v0.7.6-dev9.md"
   workflow_dispatch:
 
 permissions:
@@ -73,4 +69,107 @@ jobs:
         shell: pwsh
         run: |
           $root = 'build/package'
-          New-Item -ItemType Directory -Force -Path 
+          $directories = @(
+            "$root/cstrike/addons/sourcemod/plugins",
+            "$root/cstrike/cfg/sourcemod",
+            "$root/cstrike/addons/sourcemod/configs",
+            "$root/optional/monster-x64-candidate/plugins",
+            "$root/optional/monster-x64-candidate/scripting/include",
+            "$root/optional/monster-upstream-reference/gamedata/monster",
+            "$root/optional/monster-upstream-reference/configs/monster",
+            "$root/optional/monster-upstream-reference/stripper"
+          )
+          New-Item -ItemType Directory -Force -Path $directories | Out-Null
+
+          Copy-Item 'build/css_mw2_doctrines.smx' "$root/cstrike/addons/sourcemod/plugins/css_mw2_doctrines.smx"
+          Copy-Item 'cfg/sourcemod/css_mw2_doctrines.cfg' "$root/cstrike/cfg/sourcemod/css_mw2_doctrines.cfg"
+          Copy-Item 'configs/css_mw2_model_downloads.txt' "$root/cstrike/addons/sourcemod/configs/css_mw2_model_downloads.txt"
+
+          Copy-Item 'build/monster_core_mw2.smx' "$root/optional/monster-x64-candidate/plugins/monster_core_mw2.smx"
+          Copy-Item 'build/monster_core_mw2.sp' "$root/optional/monster-x64-candidate/monster_core_mw2.sp"
+          Copy-Item 'vendor/npcs-in-css/_game_server_files/scripting/include/monster.inc' "$root/optional/monster-x64-candidate/scripting/include/monster.inc"
+
+          Copy-Item 'vendor/npcs-in-css/_game_server_files/gamedata/monster/monster.cstrike.games.txt' "$root/optional/monster-upstream-reference/gamedata/monster/monster.cstrike.games.txt"
+          Copy-Item 'vendor/npcs-in-css/_game_server_files/configs/monster/downloads.txt' "$root/optional/monster-upstream-reference/configs/monster/downloads.txt"
+          Copy-Item 'vendor/npcs-in-css/_game_server_files/stripper.zip' "$root/optional/monster-upstream-reference/stripper/stripper.zip"
+
+          @'
+          This directory contains the experimental Windows x64 Monster DLL candidate supplied for this project.
+          It must remain outside cstrike/addons/sourcemod/extensions until matching Windows x64 CS:S gamedata
+          has been validated and the extension has passed isolated runtime tests.
+          The DLL is a compile-only candidate. The upstream reference gamedata included beside this package has
+          windows and linux entries but no windows64 section. Do not install that gamedata as x64.
+          The Monster Core helper is compiled separately with monster_respawn_on_death defaulted to 0.0 so it
+          does not override MW2 round/death flow.
+          Required HL2 scripts, models, materials, sprites and sounds are not redistributed in this bundle.
+          See MONSTER_DEPENDENCIES_AND_LIMITATIONS.txt before attempting to enable NPC call-ins.
+          '@ | Set-Content -LiteralPath "$root/optional/monster-x64-candidate/README_DO_NOT_LOAD_YET.txt" -Encoding utf8
+
+          @'
+          Upstream Monster dependency reference (mipek/npcs-in-css, master):
+          - monster.cstrike.games.txt: upstream CS:S gamedata only; has windows/linux sections, no windows64.
+          - configs/monster/downloads.txt: model/material/sound download manifest, not the assets themselves.
+          - stripper.zip: optional upstream map configuration archive.
+          - monster_core_mw2.smx: compiled helper, with player auto-respawn disabled.
+          - monster.inc and monster_core_mw2.sp: companion source/include.
+          Not included: hl2_scripts.zip from the AlliedModders post, Valve HL2 model/texture/sound assets,
+          and verified Windows x64 offsets/signatures/detours.
+          '@ | Set-Content -LiteralPath "$root/optional/monster-upstream-reference/DEPENDENCIES.txt" -Encoding utf8
+
+          Copy-Item 'CHANGELOG_v0.7.6-dev9.md' "$root/CHANGELOG_v0.7.6-dev9.md"
+
+          @'
+          CS:S MW2 Doctrines v0.7.6-dev9 — installation
+
+          1. Stop the CS:S listen server.
+          2. Back up cstrike/addons/sourcemod/, cstrike/cfg/sourcemod/ and cstrike/addons/sourcemod/configs/.
+          3. Copy the contents of this package's cstrike folder into your CS:S cstrike folder, preserving paths.
+          4. Start the server and check sm plugins list.
+          5. Run !mw2_assetdiag for optional model diagnostics and !mw2_npcdiag for NPC class availability.
+
+          The regular MW2 plugin remains usable without Monster. Native HL2 NPC rewards remain disabled by default:
+              sm_cssmw2_hl2npc_enabled "0"
+
+          IMPORTANT: The optional/Monster files are reference / experimental files. Do not copy the candidate DLL into
+          addons/sourcemod/extensions/x64. It is compile-only and has no validated Windows x64 CS:S gamedata.
+          The reference gamedata file is not a Windows64 substitute and must not be installed as x64 gamedata.
+          HL2 model/material/sound assets and scripts are not included; install those from a legitimate local HL2
+          installation / upstream package according to MONSTER_DEPENDENCIES_AND_LIMITATIONS.txt.
+          '@ | Set-Content -LiteralPath "$root/INSTALL_CSS_MW2_v0.7.6-dev9.txt" -Encoding utf8
+
+          @'
+          MONSTER x64 — STATUS AND REQUIRED FILES
+
+          The included Windows x64 Monster DLL candidate is PE32+ AMD64 but explicitly marked compile-only.
+          The included upstream gamedata has no windows64 section and is not suitable for the 64-bit server.
+
+          This package does not make native HL2 NPC call-ins operational on Windows x64. It collects the relevant
+          files and keeps the optional DLL quarantined outside SourceMod's active extension directories.
+
+          Required before attempting to enable:
+          - a Monster extension built for the exact current Windows x64 CS:S server binary;
+          - verified x64 offsets, signatures and detours for all required hooks;
+          - Monster Core plugin (included, MW2-safe default: no automatic player respawn);
+          - HL2 scripts / sound scripts from the upstream hl2_scripts.zip;
+          - NPC models, companion .vvd/.vtx/.phy files, materials, textures, sounds and sprites;
+          - the matching Monster downloads manifest and any required Stripper:Source setup;
+          - isolated tests proving extension load, entity factories, NPC AI, relationships, damage and cleanup.
+
+          MW2 already creates npc_antlionguard and npc_zombie through CreateEntityByName / DispatchSpawn.
+          sm_mw2_npcdiag checks whether their class factories are registered.
+          Do not set sm_cssmw2_hl2npc_enabled to 1 until all dependencies and tests above are complete.
+
+          Upstream project: https://github.com/mipek/npcs-in-css
+          Installation notes: https://forums.alliedmods.net/showthread.php?t=306169
+          '@ | Set-Content -LiteralPath "$root/MONSTER_DEPENDENCIES_AND_LIMITATIONS.txt" -Encoding utf8
+
+          Compress-Archive -Path "$root/*" -DestinationPath 'build/css_mw2_doctrines_v0.7.6-dev9_fullbundle_base.zip' -Force
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value 'Full bundle base assembled. Native Monster DLL must be inserted by the release packager and remains quarantined from active extension paths.'
+
+      - name: Upload full bundle base
+        uses: actions/upload-artifact@v6
+        with:
+          name: css-mw2-doctrines-v0.7.6-dev9-fullbundle-base
+          path: build/css_mw2_doctrines_v0.7.6-dev9_fullbundle_base.zip
+          if-no-files-found: error
+          retention-days: 30
