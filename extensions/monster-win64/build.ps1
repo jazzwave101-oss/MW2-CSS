@@ -586,20 +586,17 @@ Set-Content -LiteralPath $CombatCharacterSource -Value $combatText -Encoding utf
 
 $TriggerSource = Join-Path $NpcRoot "CEntity\Class\CTrigger.cpp"
 $triggerText = Get-Content -LiteralPath $TriggerSource -Raw
-$oldTriggerHandle = @'
-    CFakeHandle hOther;
-    hOther.Set((pOther)?pOther->BaseEntity():NULL);
-    return ( m_hTouchingEntities->Find( hOther ) != m_hTouchingEntities->InvalidIndex() );
-'@
+$triggerPattern = 'CFakeHandle\s+hOther;\s*hOther\.Set\(\(pOther\)\?pOther->BaseEntity\(\):NULL\);\s*return\s*\(\s*m_hTouchingEntities->Find\(\s*hOther\s*\)\s*!=\s*m_hTouchingEntities->InvalidIndex\(\)\s*\);'
+$triggerMatches = [regex]::Matches($triggerText, $triggerPattern)
+if ($triggerMatches.Count -ne 1) {
+    throw "Expected exactly one CFakeHandle lookup in CTrigger::IsTouching; found $($triggerMatches.Count)."
+}
 $newTriggerHandle = @'
     EHANDLE hOther;
     hOther.Set((pOther)?pOther->BaseEntity():NULL);
     return ( m_hTouchingEntities->Find( hOther ) != m_hTouchingEntities->InvalidIndex() );
 '@
-if (-not $triggerText.Contains($oldTriggerHandle)) {
-    throw "Could not locate the CFakeHandle lookup in CTrigger::IsTouching."
-}
-$triggerText = $triggerText.Replace($oldTriggerHandle, $newTriggerHandle)
+$triggerText = [regex]::Replace($triggerText, $triggerPattern, $newTriggerHandle)
 Set-Content -LiteralPath $TriggerSource -Value $triggerText -Encoding utf8NoBOM
 
 $EntitySource = Join-Path $NpcRoot "CEntity\CEntity.cpp"
