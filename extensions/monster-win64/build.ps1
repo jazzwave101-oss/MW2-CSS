@@ -94,6 +94,32 @@ foreach ($sourceFile in $sourceFiles) {
 $CMakeFile = Join-Path $NpcRoot "CMakeLists.txt"
 $cmake = Get-Content -LiteralPath $CMakeFile -Raw
 
+# This experimental NPC build deliberately excludes the vehicle framework.
+# Its old vehicle physics sources pull in the full engine CBaseEntity hierarchy,
+# while the CEntity NPC framework intentionally uses its own entity wrappers.
+$vehicleOnlySources = @(
+    "CEntity/modify/vehicle_viewblend_shared.cpp",
+    "CEntity/modify/fourwheelvehiclephysics.cpp",
+    "CEntity/modify/fourwheelvehiclephysics.h",
+    "CEntity/Class/CPropVehicle.cpp",
+    "CEntity/Class/CPropVehicle.h",
+    "Custom/vehicle_base.cpp",
+    "Custom/vehicle_jeep.cpp",
+    "Custom/vehicle_jeep.h",
+    "Custom/vehicle_prisoner_pod.cpp"
+)
+foreach ($sourcePath in $vehicleOnlySources) {
+    $sourcePattern = '(?m)^[ \t]*' + [regex]::Escape($sourcePath) + '[ \t]*,?[ \t]*\r?\n'
+    $sourceCount = ([regex]::Matches($cmake, $sourcePattern)).Count
+    if ($sourceCount -gt 1) {
+        throw "Found duplicate vehicle-only CMake entries for $sourcePath."
+    }
+    if ($sourceCount -eq 1) {
+        $cmake = [regex]::Replace($cmake, $sourcePattern, '')
+    }
+}
+
+
 # Replace the upstream 32-bit MSVC RTTI parser with a bounds-checked x64
 # CompleteObjectLocator/RVA reader compiled from this repository.
 $Win64RttiSource = Join-Path $PortRoot "src\rtti_win64.cpp"
@@ -551,33 +577,11 @@ foreach ($method in @("GetPlayerMins", "GetPlayerMaxs", "GetPlayerViewOffset")) 
 Set-Content -LiteralPath $GameMovementHeader -Value $movementText -Encoding utf8NoBOM
 
 # A missing CEntity sound-emission origin must return a Vector, not integer NULL.
-# CEntity's fake CBaseEntity wrapper is intentionally data-free. The old
-# basetoggle header only needs these non-virtual KeyValue fallbacks to parse;
-# they do not change the engine-facing wrapper's size or vtable.
-$CEntityHeader = Join-Path $NpcRoot "CEntity\CEntity.h"
-$cEntityHeaderText = Get-Content -LiteralPath $CEntityHeader -Raw
-$fakeBaseStart = $cEntityHeaderText.IndexOf("class CBaseEntity : public IServerEntity")
-if ($fakeBaseStart -lt 0) {
-    throw "Could not locate the fake CBaseEntity wrapper declaration."
-}
-$fakeBasePublic = $cEntityHeaderText.IndexOf("public:", $fakeBaseStart)
-if ($fakeBasePublic -lt 0) {
-    throw "Could not locate the public section of the fake CBaseEntity wrapper."
-}
-$keyValueStubs = @'
-    bool KeyValue(const char *, const char *) { return false; }
-    bool KeyValue(const char *, Vector) { return false; }
-    bool KeyValue(const char *, float) { return false; }
-'@
-$keyValueInsertAt = $fakeBasePublic + "public:".Length
-$cEntityHeaderText = $cEntityHeaderText.Insert($keyValueInsertAt, [Environment]::NewLine + $keyValueStubs)
-Set-Content -LiteralPath $CEntityHeader -Value $cEntityHeaderText -Encoding utf8NoBOM
-
 # Convert legacy fake handles explicitly when comparing or storing against typed handles.
 $CombatCharacterSource = Join-Path $NpcRoot "CEntity\Class\CCombatCharacter.cpp"
 $combatText = Get-Content -LiteralPath $CombatCharacterSource -Raw
 $oldActiveWeaponCompare = "if ( pWeapon == m_hActiveWeapon )"
-$newActiveWeaponCompare = "if ( static_cast<CEntity *>(pWeapon) == m_hActiveWeapon.Get() )"
+$newActiveWeaponCompare = "if ( pWeapon == m_hActiveWeapon.ptr->Get() )"
 if (-not $combatText.Contains($oldActiveWeaponCompare)) {
     throw "Could not locate the fake-handle comparison in CCombatCharacter::Weapon_Detach."
 }
@@ -633,6 +637,103 @@ if (-not $signText.Contains("#include <cstdint>")) {
     $signText = "#include <cstdint>" + [Environment]::NewLine + $signText
 }
 Set-Content -LiteralPath $SignFuncSource -Value $signText -Encoding utf8NoBOM
+
+# Keep the packed AI sight iterator token 32-bit. It is an opaque 4-byte
+# scratch value, not an address; the old POINTER_HANDLE definition grows on x64.
+$SensesHeader = Join-Path $NpcRoot "CEntity\AI\CAI_senses.h"
+$sensesText = Get-Content -LiteralPath $SensesHeader -Raw
+$oldSightHandle = "DECLARE_POINTER_HANDLE( AISightIter_t );"
+if (-not $sensesText.Contains($oldSightHandle)) {
+    throw "Could not locate AISightIter_t pointer-handle declaration."
+}
+$sensesText = $sensesText.Replace($oldSightHandle, "typedef int AISightIter_t;")
+Set-Content -LiteralPath $SensesHeader -Value $sensesText -Encoding utf8NoBOM
+
+# CAI_ResponseSystem uses CStringPool from the engine game-string pool header.
+$ResponseSource = Join-Path $NpcRoot "CEntity\AI\CAI_ResponseSystem.cpp"
+$responseText = Get-Content -LiteralPath $ResponseSource -Raw
+if (-not $responseText.Contains('#include "gamestringpool.h"')) {
+    $criteriaInclude = '#include "CAI_Criteria.h"'
+    if (-not $responseText.Contains($criteriaInclude)) {
+        throw "Could not find the CAI_Criteria include in CAI_ResponseSystem.cpp."
+    }
+    $responseText = $responseText.Replace($criteriaInclude, $criteriaInclude + [Environment]::NewLine + '#include "gamestringpool.h"')
+}
+Set-Content -LiteralPath $ResponseSource -Value $responseText -Encoding utf8NoBOM
+
+# Scanner sound functions return string literals, so their declarations and
+# definitions must be const-correct on MSVC.
+$ScannerBaseHeader = Join-Path $NpcRoot "Monster\npc_basescanner.h"
+$scannerBaseText = Get-Content -LiteralPath $ScannerBaseHeader -Raw
+foreach ($method in @("GetScannerSoundPrefix", "GetEngineSound")) {
+    $pattern = 'virtual\s+char\s*\*\s*' + $method
+    $count = ([regex]::Matches($scannerBaseText, $pattern)).Count
+    if ($count -ne 1) {
+        throw "Expected one legacy char* $method declaration in npc_basescanner.h; found $count."
+    }
+    $scannerBaseText = [regex]::Replace($scannerBaseText, $pattern, "virtual const char *" + $method)
+}
+Set-Content -LiteralPath $ScannerBaseHeader -Value $scannerBaseText -Encoding utf8NoBOM
+
+$ScannerHeader = Join-Path $NpcRoot "Monster\npc_scanner.h"
+$scannerHeaderText = Get-Content -LiteralPath $ScannerHeader -Raw
+foreach ($method in @("GetScannerSoundPrefix", "GetEngineSound")) {
+    $pattern = 'char\s*\*\s*' + $method
+    $count = ([regex]::Matches($scannerHeaderText, $pattern)).Count
+    if ($count -ne 1) {
+        throw "Expected one char* $method declaration in npc_scanner.h; found $count."
+    }
+    $scannerHeaderText = [regex]::Replace($scannerHeaderText, $pattern, "const char *" + $method)
+}
+Set-Content -LiteralPath $ScannerHeader -Value $scannerHeaderText -Encoding utf8NoBOM
+
+$ScannerSource = Join-Path $NpcRoot "Monster\npc_scanner.cpp"
+$scannerSourceText = Get-Content -LiteralPath $ScannerSource -Raw
+foreach ($method in @("GetScannerSoundPrefix", "GetEngineSound")) {
+    $pattern = 'char\s*\*\s*CNPC_CScanner::' + $method
+    $count = ([regex]::Matches($scannerSourceText, $pattern)).Count
+    if ($count -ne 1) {
+        throw "Expected one char* CNPC_CScanner::$method definition; found $count."
+    }
+    $scannerSourceText = [regex]::Replace($scannerSourceText, $pattern, "const char *CNPC_CScanner::" + $method)
+}
+Set-Content -LiteralPath $ScannerSource -Value $scannerSourceText -Encoding utf8NoBOM
+
+# std::atanf is not provided in MSVC's std namespace; std::atan is overloaded.
+$StalkerSource = Join-Path $NpcRoot "Monster\npc_stalker.cpp"
+$stalkerText = Get-Content -LiteralPath $StalkerSource -Raw
+if (-not $stalkerText.Contains("std::atanf(")) {
+    throw "Could not find the legacy std::atanf call in npc_stalker.cpp."
+}
+$stalkerText = $stalkerText.Replace("std::atanf(", "std::atan(")
+Set-Content -LiteralPath $StalkerSource -Value $stalkerText -Encoding utf8NoBOM
+
+# The NPC-only build does not include CPropVehicle. Remove its optional
+# vehicle-driver interaction paths, keeping ordinary melee/touch behavior.
+$ZombieSource = Join-Path $NpcRoot "Monster\npc_basezombie.cpp"
+$zombieText = Get-Content -LiteralPath $ZombieSource -Raw
+$zombieText = $zombieText.Replace('#include "CPropVehicle.h"' + [Environment]::NewLine, '')
+$zombiePattern = 'CEntity \*CEnemy = GetEnemy\(\);.*?\r?\n\t\t\}'
+$zombieMatches = [regex]::Matches($zombieText, $zombiePattern, [System.Text.RegularExpressions.RegexOptions]::Singleline)
+if ($zombieMatches.Count -ne 1) {
+    throw "Expected exactly one zombie vehicle-driver branch; found $($zombieMatches.Count)."
+}
+$zombieText = [regex]::Replace($zombieText, $zombiePattern, "// Vehicle-driver damage forwarding is omitted from this NPC-only build.")
+Set-Content -LiteralPath $ZombieSource -Value $zombieText -Encoding utf8NoBOM
+
+$AntlionSource = Join-Path $NpcRoot "Monster\npc_antlion.cpp"
+$antlionText = Get-Content -LiteralPath $AntlionSource -Raw
+$antlionText = $antlionText.Replace('#include "CPropVehicle.h"' + [Environment]::NewLine, '')
+$antlionStart = $antlionText.IndexOf("if ( pPlayer && pPlayer->IsInAVehicle() )")
+$antlionEnd = $antlionText.IndexOf("BaseClass::Touch( pOther );", $antlionStart)
+if ($antlionStart -lt 0 -or $antlionEnd -le $antlionStart) {
+    throw "Could not isolate the antlion vehicle-collision behavior."
+}
+$antlionText = $antlionText.Substring(0, $antlionStart) +
+    "// Vehicle collision handling is omitted from this NPC-only build." +
+    [Environment]::NewLine + [Environment]::NewLine +
+    $antlionText.Substring($antlionEnd)
+Set-Content -LiteralPath $AntlionSource -Value $antlionText -Encoding utf8NoBOM
 
 # The 2026 CSS SDK made several CStudioHdr accessors non-const. The NPC
 # framework owns equivalent implementations; keep their legacy const API
