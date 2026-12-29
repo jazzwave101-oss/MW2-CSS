@@ -712,7 +712,8 @@ Set-Content -LiteralPath $StalkerSource -Value $stalkerText -Encoding utf8NoBOM
 # vehicle-driver interaction paths, keeping ordinary melee/touch behavior.
 $ZombieSource = Join-Path $NpcRoot "Monster\npc_basezombie.cpp"
 $zombieText = Get-Content -LiteralPath $ZombieSource -Raw
-$zombieText = $zombieText.Replace('#include "CPropVehicle.h"' + [Environment]::NewLine, '')
+$vehicleIncludePattern = '(?m)^[ \t]*#include\s+"CPropVehicle\.h"[ \t]*\r?\n'
+$zombieText = [regex]::Replace($zombieText, $vehicleIncludePattern, '')
 $zombiePattern = 'CEntity \*CEnemy = GetEnemy\(\);.*?\r?\n\t\t\}'
 $zombieMatches = [regex]::Matches($zombieText, $zombiePattern, [System.Text.RegularExpressions.RegexOptions]::Singleline)
 if ($zombieMatches.Count -ne 1) {
@@ -723,16 +724,21 @@ Set-Content -LiteralPath $ZombieSource -Value $zombieText -Encoding utf8NoBOM
 
 $AntlionSource = Join-Path $NpcRoot "Monster\npc_antlion.cpp"
 $antlionText = Get-Content -LiteralPath $AntlionSource -Raw
-$antlionText = $antlionText.Replace('#include "CPropVehicle.h"' + [Environment]::NewLine, '')
+$antlionText = [regex]::Replace($antlionText, $vehicleIncludePattern, '')
 $antlionStart = $antlionText.IndexOf("if ( pPlayer && pPlayer->IsInAVehicle() )")
 $antlionEnd = $antlionText.IndexOf("BaseClass::Touch( pOther );", $antlionStart)
 if ($antlionStart -lt 0 -or $antlionEnd -le $antlionStart) {
     throw "Could not isolate the antlion vehicle-collision behavior."
 }
+$antlionEndLineStart = $antlionText.LastIndexOf([Environment]::NewLine, $antlionEnd)
+if ($antlionEndLineStart -lt 0) {
+    throw "Could not find the BaseClass::Touch line start in npc_antlion.cpp."
+}
+$antlionEndLineStart += [Environment]::NewLine.Length
 $antlionText = $antlionText.Substring(0, $antlionStart) +
     "// Vehicle collision handling is omitted from this NPC-only build." +
     [Environment]::NewLine + [Environment]::NewLine +
-    $antlionText.Substring($antlionEnd)
+    $antlionText.Substring($antlionEndLineStart)
 Set-Content -LiteralPath $AntlionSource -Value $antlionText -Encoding utf8NoBOM
 
 # The 2026 CSS SDK made several CStudioHdr accessors non-const. The NPC
