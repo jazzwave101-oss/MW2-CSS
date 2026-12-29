@@ -51,7 +51,7 @@
  *
  * v0.4.0 replaces generic slot-4 bot rewards with skin-matched squads, adds a
  *     frontal GIGN flash prop/damage filter, and adds optional true HL2 NPC call-ins.
- *     npc_antlionguard and npc_zombie require the Linux-only NPCs-in-CS:S extension.
+ *     npc_antlionguard and npc_zombie require the optional Monster native extension, matching server-architecture gamedata and NPC assets.
  * v0.5.0 carries kill progress/reward stocks/War Credits across round transitions;
  *     adds stationary APC sentries, Emergency Recall, a persistent healing field,
  *     Stim/Overheal, incendiary zones, Hunter-Killer direct shots and a manual
@@ -515,11 +515,11 @@ public void OnPluginStart()
     g_cvReinforcementLiveSpawn = CreateConVar("sm_cssmw2_reinforcement_live_spawn", "1", "Force newly called reinforcement bots to spawn immediately during an active round.", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvBotSupportChance = CreateConVar("sm_cssmw2_bot_support_chance", "50", "Percent chance that each MW2 reinforcement bot selects Support doctrine instead of Conventional.", FCVAR_NONE, true, 0.0, true, 100.0);
     g_cvGIGNShieldWeapon = CreateConVar("sm_cssmw2_gign_shield_weapon", "weapon_elite", "Weapon entity classname supplied to GIGN reinforcements by the external shield mod; change to that mod's exact class if different.");
-    g_cvHL2NPCEnabled = CreateConVar("sm_cssmw2_hl2npc_enabled", "0", "Enable real HL2 NPC reinforcements only after a compatible NPCs-in-CS:S extension is installed (Linux only).", FCVAR_NONE, true, 0.0, true, 1.0);
+    g_cvHL2NPCEnabled = CreateConVar("sm_cssmw2_hl2npc_enabled", "0", "Enable real HL2 NPC reinforcements only after the Monster extension, matching CS:S architecture gamedata, Monster Core and required NPC assets are installed and verified.", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvHL2NPCMaxActive = CreateConVar("sm_cssmw2_hl2npc_max_active", "24", "Maximum simultaneously managed HL2 NPCs (15 zombies + one Antlion Guard by default).", FCVAR_NONE, true, 1.0, true, 64.0);
     g_cvHL2NPCLifetime = CreateConVar("sm_cssmw2_hl2npc_lifetime", "180.0", "HL2 NPC lifetime in seconds; 0 means no timed expiry. NPCs persist across round transitions.", FCVAR_NONE, true, 0.0, true, 900.0);
     g_cvHL2NPCZombieHealth = CreateConVar("sm_cssmw2_hl2npc_zombie_health", "300", "Classic HL2 zombie health; 300 = six times the standard 50 HP.", FCVAR_NONE, true, 50.0, true, 2000.0);
-    g_cvHL2NPCAntlionHealth = CreateConVar("sm_cssmw2_hl2npc_antlionguard_health", "1000", "Phoenix Antlion Guard health; requires the optional Linux NPC extension.", FCVAR_NONE, true, 100.0, true, 5000.0);
+    g_cvHL2NPCAntlionHealth = CreateConVar("sm_cssmw2_hl2npc_antlionguard_health", "1000", "Phoenix Antlion Guard health; requires a compatible Monster extension and its NPC assets.", FCVAR_NONE, true, 100.0, true, 5000.0);
     g_cvSkinAutoAssign = CreateConVar("sm_cssmw2_skin_auto_assign", "1", "Assign doctrine roles from the player's selected CS:S player model.", FCVAR_NONE, true, 0.0, true, 1.0);
     g_cvSkinRoleMap[0] = CreateConVar("sm_cssmw2_skin_ct_gign_role", "4", "Role for CT GIGN skin: 1 SEAL, 2 Pyro, 3 SAS, 4 GIGN.", FCVAR_NONE, true, 1.0, true, 4.0);
     g_cvSkinRoleMap[1] = CreateConVar("sm_cssmw2_skin_ct_gsg9_role", "2", "Role for CT GSG9/Pyro skin: 1 SEAL, 2 Pyro, 3 SAS, 4 GIGN.", FCVAR_NONE, true, 1.0, true, 4.0);
@@ -631,7 +631,7 @@ public void OnPluginStart()
         }
     }
 
-    PrintToServer("[CSS-MW2] CS:S MW2 Doctrines %s loaded. Real HL2 antlion/zombie call-ins require the Linux NPCs-in-CS:S extension; use sm_mw2_npcdiag to test class registration.", PLUGIN_VERSION);
+    PrintToServer("[CSS-MW2] CS:S MW2 Doctrines %s loaded. Real HL2 NPC call-ins use the engine entity factory and require a runtime-compatible Monster extension, matching CS:S architecture gamedata, Monster Core and NPC assets; use sm_mw2_npcdiag to test class registration.", PLUGIN_VERSION);
 }
 
 public void OnConfigsExecuted()
@@ -7399,6 +7399,11 @@ void SetManagedBotHealth(int bot, int health)
 // Optional real Half-Life 2 NPC reinforcements (NPCs-in-CS:S extension)
 // -----------------------------------------------------------------------------
 
+// The Monster extension registers native Source entity classnames. It does
+// not expose a custom SourcePawn NPC API that this plugin needs to call: the
+// existing CreateEntityByName / DispatchSpawn path is the compatibility layer.
+// Availability is checked at runtime so rewards remain safely blocked when
+// the extension, matching gamedata or class factory is unavailable.
 bool HL2NPCClassAvailable(const char[] classname)
 {
     int probe = CreateEntityByName(classname);
@@ -7499,7 +7504,7 @@ bool StartHL2NPCReinforcementCall(int client, int role, int rewardSlot)
     strcopy(classname, sizeof(classname), npcType == HL2NPC_AntlionGuard ? "npc_antlionguard" : "npc_zombie");
     if (!HL2NPCClassAvailable(classname))
     {
-        PrintToChat(client, "\x04[MW2]\x01 %s is unavailable. Install the Linux NPCs-in-CS:S extension, its gamedata and monster_core.smx. Your reward was not consumed.", classname);
+        PrintToChat(client, "\x04[MW2]\x01 %s is unavailable. Verify Monster extension load, matching CS:S architecture gamedata, monster_core.smx and required NPC assets. Your reward was not consumed.", classname);
         return false;
     }
     if (!RefreshAllHL2NPCPlayerTargetNames())
@@ -7820,11 +7825,16 @@ public Action Cmd_HL2NPCDiagnostics(int client, int args)
         else if (g_iManagedHL2NPCType[entity] == HL2NPC_ClassicZombie) zombieCount++;
     }
     int guardProbe = CreateEntityByName("npc_antlionguard");
-    if (guardProbe != -1 && IsValidEntity(guardProbe)) RemoveEntity(guardProbe);
+    bool guardAvailable = guardProbe != -1 && IsValidEntity(guardProbe);
+    if (guardAvailable) RemoveEntity(guardProbe);
     int zombieProbe = CreateEntityByName("npc_zombie");
-    if (zombieProbe != -1 && IsValidEntity(zombieProbe)) RemoveEntity(zombieProbe);
-    PrintToChat(client, "\x04[MW2]\x01 HL2 NPC class test: AntlionGuard=%s Zombie=%s | managed active: guards=%d zombies=%d pending=%d.",
-        (guardProbe != -1) ? "available" : "missing", (zombieProbe != -1) ? "available" : "missing", guardCount, zombieCount, g_bHL2NPCWavePending ? g_iPendingHL2NPCRemaining : 0);
+    bool zombieAvailable = zombieProbe != -1 && IsValidEntity(zombieProbe);
+    if (zombieAvailable) RemoveEntity(zombieProbe);
+    int pending = g_bHL2NPCWavePending ? g_iPendingHL2NPCRemaining : 0;
+    PrintToChat(client, "\x04[MW2]\x01 Monster entity-factory test: AntlionGuard=%s Zombie=%s | active: guards=%d zombies=%d pending=%d.",
+        guardAvailable ? "available" : "missing", zombieAvailable ? "available" : "missing", guardCount, zombieCount, pending);
+    LogMessage("[CSS-MW2] Monster entity-factory diagnostics: npc_antlionguard=%s npc_zombie=%s active_guard=%d active_zombie=%d pending=%d.",
+        guardAvailable ? "available" : "missing", zombieAvailable ? "available" : "missing", guardCount, zombieCount, pending);
     return Plugin_Handled;
 }
 
