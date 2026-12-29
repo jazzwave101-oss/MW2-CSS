@@ -134,8 +134,8 @@ target_link_libraries(npcs-in-css PRIVATE
 )
 
 "@
-$safetyHookRoot = (Join-Path $SourceModRoot "public\safetyhook").Replace('\\','/')
-$safetyHookBuild = (Join-Path $BuildRoot "safetyhook-build").Replace('\\','/')
+$safetyHookRoot = (Join-Path $SourceModRoot "public\safetyhook").Replace('\','/')
+$safetyHookBuild = (Join-Path $BuildRoot "safetyhook-build").Replace('\','/')
 $safetyHookCmake = 'set(SAFETYHOOK_FETCH_ZYDIS ON CACHE BOOL "Fetch the Zydis decoder for SafetyHook" FORCE)' +
     [Environment]::NewLine + 'add_subdirectory("' + $safetyHookRoot + '" "' + $safetyHookBuild + '")' +
     [Environment]::NewLine + 'target_link_libraries(npcs-in-css PRIVATE safetyhook::safetyhook)' +
