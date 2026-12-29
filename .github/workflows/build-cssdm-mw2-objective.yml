@@ -1,0 +1,64 @@
+name: Build CSSDM-MW2 Objective Respawn
+
+on:
+  push:
+    paths:
+      - "scripting/cssdm_mw2_roundmode.sp"
+      - "cfg/sourcemod/cssdm_mw2_roundmode.cfg"
+      - "docs/CSSDM_MW2_OBJECTIVE_MODE_INSTALL.txt"
+      - ".github/workflows/build-cssdm-mw2-objective.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-cssdm-mw2:
+    runs-on: windows-2022
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download SourceMod 1.13.0-git7527 compiler
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'sourcemod-1.13.0-git7527-windows.zip'
+          $root = Join-Path $env:RUNNER_TEMP 'sourcemod-7527'
+          Invoke-WebRequest -Uri 'https://sm.alliedmods.net/smdrop/1.13/sourcemod-1.13.0-git7527-windows.zip' -OutFile $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath $root -Force
+          $compiler = Join-Path $root 'addons/sourcemod/scripting/spcomp.exe'
+          $include = Join-Path $root 'addons/sourcemod/scripting/include'
+          if (-not (Test-Path $compiler)) { throw "spcomp.exe missing: $compiler" }
+          if (-not (Test-Path $include)) { throw "SourceMod includes missing: $include" }
+          "SPCOMP=$compiler" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "SM_INCLUDE=$include" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Compile objective respawn plugin
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path 'build' | Out-Null
+          & $env:SPCOMP 'scripting/cssdm_mw2_roundmode.sp' "-i$env:SM_INCLUDE" '-obuild/cssdm_mw2_roundmode.smx'
+          if ($LASTEXITCODE -ne 0) { throw "SourcePawn compile failed: $LASTEXITCODE" }
+          if (-not (Test-Path 'build/cssdm_mw2_roundmode.smx')) { throw 'Compiler produced no SMX.' }
+
+      - name: Assemble install package
+        shell: pwsh
+        run: |
+          $root = 'package'
+          New-Item -ItemType Directory -Force -Path "$root/addons/sourcemod/plugins", "$root/cfg/sourcemod", "$root/source", "$root/docs" | Out-Null
+          Copy-Item 'build/cssdm_mw2_roundmode.smx' "$root/addons/sourcemod/plugins/"
+          Copy-Item 'cfg/sourcemod/cssdm_mw2_roundmode.cfg' "$root/cfg/sourcemod/"
+          Copy-Item 'scripting/cssdm_mw2_roundmode.sp' "$root/source/"
+          Copy-Item 'docs/CSSDM_MW2_OBJECTIVE_MODE_INSTALL.txt' "$root/docs/README.txt"
+          Compress-Archive -Path "$root/*" -DestinationPath 'build/cssdm-mw2-objective-respawn-sm1.13.0.7527.zip' -Force
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '### CSSDM-MW2 SourcePawn compile passed (SourceMod 1.13.0-git7527).'
+
+      - name: Upload install package
+        uses: actions/upload-artifact@v6
+        with:
+          name: cssdm-mw2-objective-respawn-sm1.13.0.7527
+          path: build/cssdm-mw2-objective-respawn-sm1.13.0.7527.zip
+          if-no-files-found: error
+          retention-days: 30
