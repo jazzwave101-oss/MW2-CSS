@@ -1,0 +1,62 @@
+name: Build Monster NPC Extension Windows x64 (experimental)
+
+on:
+  push:
+    branches:
+      - feature/monster-win64-native-port
+    paths:
+      - "extensions/monster-win64/**"
+      - ".github/workflows/build-monster-win64.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-x64:
+    runs-on: windows-2022
+    steps:
+      - name: Check out MW2-CSS
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Verify Windows x64 toolchain
+        shell: pwsh
+        run: |
+          cmake --version
+          git --version
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          if (-not (Test-Path $vswhere)) { throw 'vswhere.exe was not found.' }
+          $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw 'MSVC x64 build tools were not found.' }
+          Write-Host "Visual Studio toolchain: $vsPath"
+
+      - name: Build native NPC extension
+        shell: pwsh
+        run: .\extensions\monster-win64\build.ps1
+
+      - name: Verify AMD64 PE machine type
+        shell: pwsh
+        run: |
+          $dll = 'extensions/monster-win64/build/package/addons/sourcemod/extensions/x64/monster.ext.dll'
+          if (-not (Test-Path $dll)) { throw "DLL not found: $dll" }
+          $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path $dll))
+          $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
+          $machine = [System.BitConverter]::ToUInt16($bytes, $peOffset + 4)
+          if ($machine -ne 0x8664) { throw ('Expected AMD64 0x8664, got 0x{0:X4}' -f $machine) }
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### AMD64 PE check passed"
+
+      - name: Mark artifact as compile-only
+        shell: pwsh
+        run: |
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Runtime status"
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "This is an experimental compile artifact. SDK_OnLoad intentionally refuses to start on Windows x64 until engine-specific x64 gamedata and signatures have been validated. Do not install it as a working NPC extension."
+
+      - name: Upload experimental DLL
+        uses: actions/upload-artifact@v6
+        with:
+          name: monster-ext-win64-compile-only
+          path: extensions/monster-win64/build/package/addons/sourcemod/extensions/x64/monster.ext.dll
+          if-no-files-found: error
+          retention-days: 14
