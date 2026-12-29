@@ -29,9 +29,9 @@ jobs:
       - name: Download matching SourceMod compiler
         shell: pwsh
         run: |
-          $archive = Join-Path $env:RUNNER_TEMP 'sourcemod-1.13.0-git7481-windows.zip'
-          $root = Join-Path $env:RUNNER_TEMP 'sourcemod-7481'
-          Invoke-WebRequest -Uri 'https://sm.alliedmods.net/smdrop/1.13/sourcemod-1.13.0-git7481-windows.zip' -OutFile $archive
+          $archive = Join-Path $env:RUNNER_TEMP 'sourcemod-1.13.0-git7527-windows.zip'
+          $root = Join-Path $env:RUNNER_TEMP 'sourcemod-7527'
+          Invoke-WebRequest -Uri 'https://sm.alliedmods.net/smdrop/1.13/sourcemod-1.13.0-git7527-windows.zip' -OutFile $archive
           Expand-Archive -LiteralPath $archive -DestinationPath $root -Force
           $compiler = Join-Path $root 'addons/sourcemod/scripting/spcomp.exe'
           $include = Join-Path $root 'addons/sourcemod/scripting/include'
@@ -116,10 +116,10 @@ jobs:
           and verified Windows x64 offsets/signatures/detours.
           '@ | Set-Content -LiteralPath "$root/optional/monster-upstream-reference/DEPENDENCIES.txt" -Encoding utf8
 
-          Copy-Item 'CHANGELOG_v0.7.6-dev9.md' "$root/CHANGELOG_v0.7.6-dev9.md"
+          Copy-Item 'CHANGELOG_v0.7.6-dev10.md' "$root/CHANGELOG_v0.7.6-dev10.md"
 
           @'
-          CS:S MW2 Doctrines v0.7.6-dev9 — installation
+          CS:S MW2 Doctrines v0.7.6-dev10 — installation
 
           1. Stop the CS:S listen server.
           2. Back up cstrike/addons/sourcemod/, cstrike/cfg/sourcemod/ and cstrike/addons/sourcemod/configs/.
@@ -135,7 +135,7 @@ jobs:
           The reference gamedata file is not a Windows64 substitute and must not be installed as x64 gamedata.
           HL2 model/material/sound assets and scripts are not included; install those from a legitimate local HL2
           installation / upstream package according to MONSTER_DEPENDENCIES_AND_LIMITATIONS.txt.
-          '@ | Set-Content -LiteralPath "$root/INSTALL_CSS_MW2_v0.7.6-dev9.txt" -Encoding utf8
+          '@ | Set-Content -LiteralPath "$root/INSTALL_CSS_MW2_v0.7.6-dev10.txt" -Encoding utf8
 
           @'
           MONSTER x64 — STATUS AND REQUIRED FILES
@@ -163,13 +163,13 @@ jobs:
           Installation notes: https://forums.alliedmods.net/showthread.php?t=306169
           '@ | Set-Content -LiteralPath "$root/MONSTER_DEPENDENCIES_AND_LIMITATIONS.txt" -Encoding utf8
 
-          Compress-Archive -Path "$root/*" -DestinationPath 'build/css_mw2_doctrines_v0.7.6-dev9_fullbundle_base.zip' -Force
+          Compress-Archive -Path "$root/*" -DestinationPath 'build/css_mw2_doctrines_v0.7.6-dev10_fullbundle_base.zip' -Force
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value 'Full bundle base assembled. Native Monster DLL must be inserted by the release packager and remains quarantined from active extension paths.'
 
       - name: Upload full bundle base
         uses: actions/upload-artifact@v6
         with:
-          name: css-mw2-doctrines-v0.7.6-dev9-fullbundle-base
-          path: build/css_mw2_doctrines_v0.7.6-dev9_fullbundle_base.zip
+          name: css-mw2-doctrines-v0.7.6-dev10-fullbundle-base
+          path: build/css_mw2_doctrines_v0.7.6-dev10_fullbundle_base.zip
           if-no-files-found: error
           retention-days: 30
