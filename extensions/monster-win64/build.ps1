@@ -353,7 +353,7 @@ $entityManager = [regex]::Replace($entityManager,
 '@)
 
 $entityManager = [regex]::Replace($entityManager,
-    '(?s)IType \*pType = GetType\(pInfo->BaseEntity\(\)\);\s*IBaseType \*pBase = pType->GetBaseType\(\);\s*do\s*\{\s*const char \*classname = GetTypeName\(pBase->GetTypeInfo\(\)\);\s*if \(strcmp\(classname, name\) == 0\)\s*\{\s*count\+\+;\s*\}\s*\}\s*while \(pBase->GetNumBaseClasses\(\) && \(pBase = pBase->GetBaseClass\(0\)\)\);\s*pType->Destroy\(\);',
+    '(?s)IType \*pType = GetType\(pInfo->BaseEntity\(\)\);\s*IBaseType \*pBase = pType->GetBaseType\(\);\s*do\s*\{\s*const char \*classname = GetTypeName\(pBase->GetTypeInfo\(\)\);\s*if\s*\(strcmp\(classname, name\) == 0\)\s*\{\s*count\+\+;\s*\}\s*\}\s*while \(pBase->GetNumBaseClasses\(\) && \(pBase = pBase->GetBaseClass\(0\)\)\);\s*pType->Destroy\(\);',
 @'
         IType *pType = GetType(pInfo->BaseEntity());
         IBaseType *pBase = pType ? pType->GetBaseType() : nullptr;
