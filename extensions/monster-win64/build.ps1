@@ -133,6 +133,14 @@ if (-not $cmake.Contains("CEntity/rtti.cpp")) {
 $cmake = $cmake.Replace("CEntity/rtti.cpp", $Win64RttiSourceCmake)
 $cmake = $cmake.Replace("cmake_minimum_required(VERSION 3.30)", "cmake_minimum_required(VERSION 3.21)")
 $cmake = $cmake.Replace("project(npcs-in-css)", "project(npcs-in-css LANGUAGES CXX)")
+# The pinned x64 HL2SDK static libraries were built with /MT. Match their
+# Release CRT selection instead of the CMake default /MD to avoid LNK2038.
+$runtimePolicy = @'
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+'@
+$cmake = $cmake.Replace("project(npcs-in-css LANGUAGES CXX)", "project(npcs-in-css LANGUAGES CXX)" + [Environment]::NewLine + $runtimePolicy)
 $cmake = [regex]::Replace($cmake, '(?m)^set\(CMAKE_C_COMPILER.*\r?\n', '')
 $cmake = [regex]::Replace($cmake, '(?m)^set\(CMAKE_CXX_COMPILER.*\r?\n', '')
 $cmake = [regex]::Replace($cmake, '(?m)^\s*asm/asm\.c,?\s*\r?\n', '')
@@ -215,6 +223,13 @@ $cmake += [Environment]::NewLine + 'set_target_properties(npcs-in-css PROPERTIES
 foreach ($config in @("DEBUG", "RELEASE", "RELWITHDEBINFO", "MINSIZEREL")) {
     $cmake += [Environment]::NewLine + 'set_target_properties(npcs-in-css PROPERTIES RUNTIME_OUTPUT_DIRECTORY_' + $config + ' "' + $portOutput + '" LIBRARY_OUTPUT_DIRECTORY_' + $config + ' "' + $portOutput + '")'
 }
+
+$VehicleLinkStubsSource = Join-Path $PortRoot "src\vehicle_link_stubs.cpp"
+if (-not (Test-Path $VehicleLinkStubsSource)) {
+    throw "Vehicle link-compatibility source missing: $VehicleLinkStubsSource"
+}
+$VehicleLinkStubsSourceCmake = $VehicleLinkStubsSource.Replace('\','/')
+$cmake += [Environment]::NewLine + 'target_sources(npcs-in-css PRIVATE "' + $VehicleLinkStubsSourceCmake + '")'
 
 Set-Content -LiteralPath $CMakeFile -Value $cmake -Encoding utf8NoBOM
 
