@@ -3,7 +3,7 @@ param(
     [string]$NpcSourceCommit = "d5e93565557839f31bf060eb24fb65d3898e8f44",
     [string]$SourceModCommit = "b41188c7c",
     [string]$Hl2SdkCommit = "286b555929381b82adb0ccc9a1c793bde0e9e0bf",
-    [string]$MetamodCommit = "551efc551e811a88370d7d77e9199bc8dbfcde2a"
+    [string]$MetamodCommit = "7ec0f16948ab3a0910a98b4ac10e1c0e360d5339"
 )
 
 $ErrorActionPreference = "Stop"
@@ -67,7 +67,7 @@ Write-Host "Syncing current CS:S x64 SDK..." -ForegroundColor Cyan
 Sync-PinnedRepo $Hl2SdkRoot "https://github.com/alliedmodders/hl2sdk.git" $Hl2SdkCommit
 
 Write-Host "Syncing Metamod:Source headers..." -ForegroundColor Cyan
-Sync-PinnedRepo $MetamodRoot "https://github.com/alliedmodders/metamod-source.git" $MetamodCommit -Submodules
+Sync-PinnedRepo $MetamodRoot "https://github.com/alliedmodders/metamod-source.git" $MetamodCommit
 
 $SafetyHookHeader = Join-Path $SourceModRoot "public\safetyhook\include\safetyhook.hpp"
 $ModernDetourHeader = Join-Path $SourceModRoot "public\CDetour\detours.h"
@@ -159,14 +159,10 @@ $includeBlock = [regex]::Replace($includeBlock, '(?m)^\s*CDetour\s*\r?\n', '')
 $smPublic = (Join-Path $SourceModRoot "public").Replace('\','/')
 $safetyHookInclude = (Join-Path $SourceModRoot "public\safetyhook\include").Replace('\','/')
 $modernDetourInclude = (Join-Path $SourceModRoot "public\CDetour").Replace('\','/')
-$metamodKHookInclude = (Join-Path $MetamodRoot "third_party\khook\include").Replace('\','/')
-if (-not (Test-Path (Join-Path $metamodKHookInclude "khook.hpp"))) {
-    throw "Metamod KHook submodule was not initialized correctly."
-}
 $includeBlock += [Environment]::NewLine + '        "' + $smPublic + '"'
 $includeBlock += [Environment]::NewLine + '        "' + $modernDetourInclude + '"'
 $includeBlock += [Environment]::NewLine + '        "' + $safetyHookInclude + '"'
-$includeBlock += [Environment]::NewLine + '        "' + $metamodKHookInclude + '"'
+$includeBlock += [Environment]::NewLine + '        "' + (Join-Path $MetamodRoot "core\sourcehook").Replace('\','/') + '"'
 $cmake = $cmake.Substring(0, $includeStart) + $includeBlock + $cmake.Substring($includeEnd)
 
 # Place the DLL in SourceMod's x64 extension search directory.
