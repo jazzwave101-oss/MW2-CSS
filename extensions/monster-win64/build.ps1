@@ -420,6 +420,44 @@ $propVehicle = $propVehicle.Replace(
     'timersys->CreateTimer(&sFixTimer, 1.0f, reinterpret_cast<void *>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(myRef))), TIMER_FLAG_NO_MAPCHANGE);')
 Set-Content -LiteralPath $PropVehicleFile -Value $propVehicle -Encoding utf8NoBOM
 
+# Correct the upstream Windows vtable protection range. Its old length
+# expression was offset * pointer_size, which becomes zero for slot 0 and
+# modifies protection from the table start instead of the target slot.
+$VTableHookFile = Join-Path $NpcRoot "CEntity\vtablehook.cpp"
+$vtableHook = Get-Content -LiteralPath $VTableHookFile -Raw
+$oldVTablePatch = @'
+#ifdef _WIN32
+	DWORD oldProtect;
+	VirtualProtect(vtable, offset * sizeof(void*), PAGE_EXECUTE_READWRITE, &oldProtect);
+#else
+'@
+$newVTablePatch = @'
+#ifdef _WIN32
+	void **slot = &vtable[offset];
+	DWORD oldProtect = 0;
+	if (!VirtualProtect(slot, sizeof(void *), PAGE_EXECUTE_READWRITE, &oldProtect))
+		return old_method;
+#else
+'@
+$oldVTableRestore = @'
+#ifdef _WIN32
+	DWORD dummy;
+	VirtualProtect(vtable, offset * sizeof(void*), oldProtect, &dummy);
+#else
+'@
+$newVTableRestore = @'
+#ifdef _WIN32
+	DWORD ignored = 0;
+	VirtualProtect(slot, sizeof(void *), oldProtect, &ignored);
+#else
+'@
+if (-not $vtableHook.Contains($oldVTablePatch) -or -not $vtableHook.Contains($oldVTableRestore)) {
+    throw "Could not locate the legacy Windows vtable protection blocks."
+}
+$vtableHook = $vtableHook.Replace($oldVTablePatch, $newVTablePatch)
+$vtableHook = $vtableHook.Replace($oldVTableRestore, $newVTableRestore)
+Set-Content -LiteralPath $VTableHookFile -Value $vtableHook -Encoding utf8NoBOM
+
 # C++20 made "concept" a reserved keyword. The 2011 NPC source uses this
 # identifier in speech/behavior parameters and locals. Rename the token in
 # the generated source copy so the C++23 SafetyHook dependency can compile.
