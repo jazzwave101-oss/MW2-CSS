@@ -91,6 +91,32 @@ foreach ($sourceFile in $sourceFiles) {
     }
 }
 
+$PhysicsSource = Join-Path $NpcRoot "CEntity\physics.cpp"
+$physicsText = Get-Content -LiteralPath $PhysicsSource -Raw
+$vehicleStubMarker = "// NPC-only vehicle link stubs (intentionally inert)."
+if (-not $physicsText.Contains($vehicleStubMarker)) {
+    $vehicleStubs = @'
+// NPC-only vehicle link stubs (intentionally inert).
+// The prebuilt HL2SDK tier library includes physics.obj, whose optional
+// vehicle-sound parsing symbols normally come from vehicle_baseserver.cpp.
+// Vehicle entities are excluded from this extension build, so these methods
+// only satisfy otherwise-unused link references. Do not call them.
+datamap_t *vehicle_gear_t::GetDataDescMap(void) { return nullptr; }
+datamap_t *vehicle_crashsound_t::GetDataDescMap(void) { return nullptr; }
+datamap_t *vehiclesounds_t::GetDataDescMap(void) { return nullptr; }
+
+CVehicleSoundsParser::CVehicleSoundsParser(void)
+    : m_iCurrentGear(-1), m_iCurrentState(-1), m_iCurrentCrashSound(-1) {}
+void CVehicleSoundsParser::ParseKeyValue(void *pData, const char *pKey, const char *pValue)
+{
+    (void)pData; (void)pKey; (void)pValue;
+}
+void CVehicleSoundsParser::SetDefaults(void *pData) { (void)pData; }
+'@
+    $physicsText += [Environment]::NewLine + $vehicleStubs + [Environment]::NewLine
+    Set-Content -LiteralPath $PhysicsSource -Value $physicsText -Encoding utf8NoBOM
+}
+
 $CMakeFile = Join-Path $NpcRoot "CMakeLists.txt"
 $cmake = Get-Content -LiteralPath $CMakeFile -Raw
 
@@ -223,13 +249,6 @@ $cmake += [Environment]::NewLine + 'set_target_properties(npcs-in-css PROPERTIES
 foreach ($config in @("DEBUG", "RELEASE", "RELWITHDEBINFO", "MINSIZEREL")) {
     $cmake += [Environment]::NewLine + 'set_target_properties(npcs-in-css PROPERTIES RUNTIME_OUTPUT_DIRECTORY_' + $config + ' "' + $portOutput + '" LIBRARY_OUTPUT_DIRECTORY_' + $config + ' "' + $portOutput + '")'
 }
-
-$VehicleLinkStubsSource = Join-Path $PortRoot "src\vehicle_link_stubs.cpp"
-if (-not (Test-Path $VehicleLinkStubsSource)) {
-    throw "Vehicle link-compatibility source missing: $VehicleLinkStubsSource"
-}
-$VehicleLinkStubsSourceCmake = $VehicleLinkStubsSource.Replace('\','/')
-$cmake += [Environment]::NewLine + 'target_sources(npcs-in-css PRIVATE "' + $VehicleLinkStubsSourceCmake + '")'
 
 Set-Content -LiteralPath $CMakeFile -Value $cmake -Encoding utf8NoBOM
 
