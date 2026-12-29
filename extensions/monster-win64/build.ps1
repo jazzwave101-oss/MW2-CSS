@@ -130,6 +130,9 @@ target_compile_definitions(npcs-in-css PRIVATE
     _CRT_SECURE_NO_WARNINGS
     _CRT_NONSTDC_NO_DEPRECATE
     _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING
+    BASEENTITY_H
+    ENTITYOUTPUT_H
+    UTIL_SHARED_H
     stricmp=_stricmp
     strnicmp=_strnicmp
 )
@@ -496,6 +499,134 @@ $aiComponent = $aiComponent.Replace(
     $legacyTaskFailureAlias,
     "// Use AI_TaskFailureCode_t from the HL2SDK (intp on x64).")
 Set-Content -LiteralPath $AiComponentFile -Value $aiComponent -Encoding utf8NoBOM
+
+# The x64 HL2SDK uses strong, pointer-sized string_t. The legacy framework
+# assertion only applies to the 32-bit weak-string_t configuration.
+$CutilSource = Join-Path $NpcRoot "CEntity\cutil.cpp"
+$cutilText = Get-Content -LiteralPath $CutilSource -Raw
+$oldStringAssert = "COMPILE_TIME_ASSERT( sizeof(string_t) == sizeof(int) );"
+if (-not $cutilText.Contains($oldStringAssert)) {
+    throw "Could not find the legacy string_t size assertion."
+}
+$cutilText = $cutilText.Replace($oldStringAssert, "// string_t is pointer-sized in the x64 SDK.")
+Set-Content -LiteralPath $CutilSource -Value $cutilText -Encoding utf8NoBOM
+
+# Match the current SDK's by-value IGameMovement API.
+$GameMovementHeader = Join-Path $NpcRoot "CEntity\gamemovement.h"
+$movementText = Get-Content -LiteralPath $GameMovementHeader -Raw
+$tab = [char]9
+foreach ($method in @("GetPlayerMins", "GetPlayerMaxs", "GetPlayerViewOffset")) {
+    $old = "virtual Vector&" + $tab + $method
+    $new = "virtual Vector" + $tab + $method
+    if (-not $movementText.Contains($old)) {
+        throw "Could not find legacy CGameMovement::$method declaration."
+    }
+    $movementText = $movementText.Replace($old, $new)
+}
+Set-Content -LiteralPath $GameMovementHeader -Value $movementText -Encoding utf8NoBOM
+
+# A missing CEntity sound-emission origin must return a Vector, not integer NULL.
+$EntitySource = Join-Path $NpcRoot "CEntity\CEntity.cpp"
+$entityText = Get-Content -LiteralPath $EntitySource -Raw
+$oldVectorNull = "RETURN_META_VALUE(MRES_IGNORED, NULL);"
+if (-not $entityText.Contains($oldVectorNull)) {
+    throw "Could not find the null Vector return in InternalGetSoundEmissionOrigin."
+}
+$entityText = $entityText.Replace($oldVectorNull, "RETURN_META_VALUE(MRES_IGNORED, vec3_origin);")
+Set-Content -LiteralPath $EntitySource -Value $entityText -Encoding utf8NoBOM
+
+# Fix the pointer-returning gamedata helper and make its relative-call decode x64-safe.
+$SignFuncSource = Join-Path $NpcRoot "sign_func.cpp"
+$signText = Get-Content -LiteralPath $SignFuncSource -Raw
+$variableStart = $signText.IndexOf("static void* GetVariableViaGameConf")
+$variableEnd = $signText.IndexOf("void HelperFunction::", $variableStart)
+if ($variableStart -lt 0 -or $variableEnd -le $variableStart) {
+    throw "Could not isolate GetVariableViaGameConf for the x64 return fix."
+}
+$variableBlock = $signText.Substring($variableStart, $variableEnd - $variableStart)
+if (-not $variableBlock.Contains("return false;")) {
+    throw "Could not find the invalid bool return in GetVariableViaGameConf."
+}
+$variableBlock = $variableBlock.Replace("return false;", "return nullptr;")
+$signText = $signText.Substring(0, $variableStart) + $variableBlock + $signText.Substring($variableEnd)
+$oldGameRulesAddress = "my_g_pGameRules = *reinterpret_cast<void ***>(addr + offset);"
+$newGameRulesAddress = "my_g_pGameRules = *reinterpret_cast<void ***>(reinterpret_cast<unsigned char *>(addr) + offset);"
+if (-not $signText.Contains($oldGameRulesAddress)) {
+    throw "Could not find the legacy void-pointer arithmetic in FindGameRules."
+}
+$signText = $signText.Replace($oldGameRulesAddress, $newGameRulesAddress)
+
+# SimThink's old rel32 decoder stored an x64 address in DWORD. Keep the pointer
+# full-width and interpret the embedded displacement as a signed 32-bit value.
+$oldSimThinkDecode = @"
+        DWORD call_ptr;
+        if(!g_pGameConf->GetMemSig("SimThink_EntityChanged_cdecl", (void**)&call_ptr))
+        {
+            assert(0);
+            return;
+        }
+        int call_offs = -1;
+        if(!g_pGameConf->GetOffset("SimThink_CallOffs", &call_offs))
+        {
+            assert(0);
+            return;
+        }
+
+        call_ptr += call_offs;
+        DWORD dwJmpOffs = *(DWORD*)call_ptr;
+        func = (func_t)(call_ptr + 4 + dwJmpOffs);
+"@
+$newSimThinkDecode = @"
+        void *call_ptr = nullptr;
+        if(!g_pGameConf->GetMemSig("SimThink_EntityChanged_cdecl", &call_ptr))
+        {
+            assert(0);
+            return;
+        }
+        int call_offs = -1;
+        if(!g_pGameConf->GetOffset("SimThink_CallOffs", &call_offs))
+        {
+            assert(0);
+            return;
+        }
+
+        auto *callAddress = static_cast<unsigned char *>(call_ptr) + call_offs;
+        const std::int32_t jumpOffset = *reinterpret_cast<const std::int32_t *>(callAddress);
+        func = reinterpret_cast<func_t>(callAddress + sizeof(jumpOffset) + jumpOffset);
+"@
+if (-not $signText.Contains($oldSimThinkDecode)) {
+    throw "Could not find the 32-bit SimThink relative-call decoder."
+}
+$signText = $signText.Replace($oldSimThinkDecode, $newSimThinkDecode)
+if (-not $signText.Contains("#include <cstdint>")) {
+    $signText = "#include <cstdint>" + [Environment]::NewLine + $signText
+}
+Set-Content -LiteralPath $SignFuncSource -Value $signText -Encoding utf8NoBOM
+
+# The 2026 CSS SDK made several CStudioHdr accessors non-const. The NPC
+# framework owns equivalent implementations; keep their legacy const API
+# without changing object layout or the virtual table.
+$StudioHeaderPath = Join-Path $Hl2SdkRoot "public\studio.h"
+$studioHeader = Get-Content -LiteralPath $StudioHeaderPath -Raw
+$studioHeaderPatches = @(
+    @{ Pattern = 'mstudioanimdesc_t\s*&pAnimdesc\(\s*int i\s*\);'; Replacement = 'mstudioanimdesc_t &pAnimdesc( int i ) const;' },
+    @{ Pattern = 'mstudioseqdesc_t\s*&pSeqdesc\(\s*int iSequence\s*\);'; Replacement = 'mstudioseqdesc_t &pSeqdesc( int iSequence ) const;' },
+    @{ Pattern = 'const mstudioattachment_t\s*&pAttachment\(\s*int i\s*\);'; Replacement = 'const mstudioattachment_t &pAttachment( int i ) const;' },
+    @{ Pattern = 'int\s+GetAttachmentBone\(\s*int i\s*\);'; Replacement = 'int GetAttachmentBone( int i ) const;' },
+    @{ Pattern = 'int\s+EntryNode\(\s*int iSequence\s*\);'; Replacement = 'int EntryNode( int iSequence ) const;' },
+    @{ Pattern = 'int\s+ExitNode\(\s*int iSequence\s*\);'; Replacement = 'int ExitNode( int iSequence ) const;' },
+    @{ Pattern = 'char\s*\*pszNodeName\(\s*int iNode\s*\);'; Replacement = 'const char *pszNodeName( int iNode ) const;' },
+    @{ Pattern = 'const studiohdr_t\s*\*GroupStudioHdr\(\s*int group\s*\);'; Replacement = 'const studiohdr_t *GroupStudioHdr( int group ) const;' },
+    @{ Pattern = 'const mstudioposeparamdesc_t\s*&pPoseParameter\(\s*int i\s*\);'; Replacement = 'const mstudioposeparamdesc_t &pPoseParameter( int i ) const;' }
+)
+foreach ($patch in $studioHeaderPatches) {
+    $matches = [regex]::Matches($studioHeader, $patch.Pattern)
+    if ($matches.Count -ne 1) {
+        throw "Expected exactly one studio.h declaration for pattern $($patch.Pattern); found $($matches.Count)."
+    }
+    $studioHeader = [regex]::Replace($studioHeader, $patch.Pattern, $patch.Replacement)
+}
+Set-Content -LiteralPath $StudioHeaderPath -Value $studioHeader -Encoding utf8NoBOM
 
 # Sanity check: no IA-32 detour engine or Linux-only build flags should remain.
 if ($cmake -match 'asm/asm\.c|(?m)^\s*CDetour/detours\.cpp|\-m32|\-msse|\-Wl,|error\(fixme\)') {
