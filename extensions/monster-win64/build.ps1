@@ -93,6 +93,18 @@ foreach ($sourceFile in $sourceFiles) {
 
 $CMakeFile = Join-Path $NpcRoot "CMakeLists.txt"
 $cmake = Get-Content -LiteralPath $CMakeFile -Raw
+
+# Replace the upstream 32-bit MSVC RTTI parser with a bounds-checked x64
+# CompleteObjectLocator/RVA reader compiled from this repository.
+$Win64RttiSource = Join-Path $PortRoot "src\rtti_win64.cpp"
+if (-not (Test-Path $Win64RttiSource)) {
+    throw "The x64 RTTI implementation is missing: $Win64RttiSource"
+}
+$Win64RttiSourceCmake = $Win64RttiSource.Replace('\','/')
+if (-not $cmake.Contains("CEntity/rtti.cpp")) {
+    throw "Could not locate the upstream CEntity RTTI source entry."
+}
+$cmake = $cmake.Replace("CEntity/rtti.cpp", $Win64RttiSourceCmake)
 $cmake = $cmake.Replace("cmake_minimum_required(VERSION 3.30)", "cmake_minimum_required(VERSION 3.21)")
 $cmake = $cmake.Replace("project(npcs-in-css)", "project(npcs-in-css LANGUAGES CXX)")
 $cmake = [regex]::Replace($cmake, '(?m)^set\(CMAKE_C_COMPILER.*\r?\n', '')
@@ -319,6 +331,45 @@ $entityManager = [regex]::Replace($entityManager,
     'char vtable[2 * sizeof(void *) + 3];' + [Environment]::NewLine + '	_snprintf(vtable, sizeof(vtable), "%p", *(void **)pEntity);')
 if ($entityManager -match '\(unsigned int\)\s*\*\(void \*\*\)pEntity') {
     throw "A 32-bit-truncating vtable pointer cast remains in CEntityManager.cpp."
+}
+
+# The new RTTI reader can reject invalid/incompatible object layouts. Make
+# callers tolerate that result and fall back to the base CEntity wrapper.
+$entityManager = [regex]::Replace($entityManager,
+    '(?s)IType \*pType = GetType\(pEntity\);\s*IBaseType \*pBase = pType->GetBaseType\(\);\s*do\s*\{\s*const char \*classname = GetTypeName\(pBase->GetTypeInfo\(\)\);\s*value = pFactoryTrie\.retrieve\(classname\);\s*if \(value\)\s*\{\s*break;\s*\}\s*\}\s*while \(pBase->GetNumBaseClasses\(\) && \(pBase = pBase->GetBaseClass\(0\)\)\);\s*pType->Destroy\(\);',
+@'
+        IType *pType = GetType(pEntity);
+        IBaseType *pBase = pType ? pType->GetBaseType() : nullptr;
+        while (pBase != nullptr)
+        {
+            const char *classname = GetTypeName(pBase->GetTypeInfo());
+            value = pFactoryTrie.retrieve(classname);
+            if (value)
+                break;
+            pBase = pBase->GetNumBaseClasses() ? pBase->GetBaseClass(0) : nullptr;
+        }
+        if (pType)
+            pType->Destroy();
+'@)
+
+$entityManager = [regex]::Replace($entityManager,
+    '(?s)IType \*pType = GetType\(pInfo->BaseEntity\(\)\);\s*IBaseType \*pBase = pType->GetBaseType\(\);\s*do\s*\{\s*const char \*classname = GetTypeName\(pBase->GetTypeInfo\(\)\);\s*if \(strcmp\(classname, name\) == 0\)\s*\{\s*count\+\+;\s*\}\s*\}\s*while \(pBase->GetNumBaseClasses\(\) && \(pBase = pBase->GetBaseClass\(0\)\)\);\s*pType->Destroy\(\);',
+@'
+        IType *pType = GetType(pInfo->BaseEntity());
+        IBaseType *pBase = pType ? pType->GetBaseType() : nullptr;
+        while (pBase != nullptr)
+        {
+            const char *classname = GetTypeName(pBase->GetTypeInfo());
+            if (strcmp(classname, name) == 0)
+                count++;
+            pBase = pBase->GetNumBaseClasses() ? pBase->GetBaseClass(0) : nullptr;
+        }
+        if (pType)
+            pType->Destroy();
+'@)
+
+if ($entityManager -match 'pType->GetBaseType\(\);\s*do\s*\{') {
+    throw "An unguarded legacy RTTI traversal remains in CEntityManager.cpp."
 }
 Set-Content -LiteralPath $EntityManagerFile -Value $entityManager -Encoding utf8NoBOM
 
