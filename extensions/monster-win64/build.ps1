@@ -424,10 +424,10 @@ Set-Content -LiteralPath $PropVehicleFile -Value $propVehicle -Encoding utf8NoBO
 # uses it as a parameter name; rename that identifier in the generated copy.
 $SpeechHeader = Join-Path $NpcRoot "CEntity\AI\CAI_speech.h"
 $speech = Get-Content -LiteralPath $SpeechHeader -Raw
-if (-not ($speech -match '\\bconcept\\b')) {
+if (-not ($speech -match '\bconcept\b')) {
     throw "Could not locate the legacy 'concept' parameter in CAI_speech.h."
 }
-$speech = [regex]::Replace($speech, '\\bconcept\\b', 'conceptId')
+$speech = [regex]::Replace($speech, '\bconcept\b', 'conceptId')
 Set-Content -LiteralPath $SpeechHeader -Value $speech -Encoding utf8NoBOM
 
 # Sanity check: no IA-32 detour engine or Linux-only build flags should remain.
