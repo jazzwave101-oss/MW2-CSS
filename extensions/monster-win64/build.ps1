@@ -420,15 +420,22 @@ $propVehicle = $propVehicle.Replace(
     'timersys->CreateTimer(&sFixTimer, 1.0f, reinterpret_cast<void *>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(myRef))), TIMER_FLAG_NO_MAPCHANGE);')
 Set-Content -LiteralPath $PropVehicleFile -Value $propVehicle -Encoding utf8NoBOM
 
-# C++20 made "concept" a reserved keyword. The upstream 2011 speech wrapper
-# uses it as a parameter name; rename that identifier in the generated copy.
-$SpeechHeader = Join-Path $NpcRoot "CEntity\AI\CAI_speech.h"
-$speech = Get-Content -LiteralPath $SpeechHeader -Raw
-if (-not ($speech -match '\bconcept\b')) {
-    throw "Could not locate the legacy 'concept' parameter in CAI_speech.h."
+# C++20 made "concept" a reserved keyword. The 2011 NPC source uses this
+# identifier in speech/behavior parameters and locals. Rename the token in
+# the generated source copy so the C++23 SafetyHook dependency can compile.
+$conceptFilesChanged = 0
+foreach ($sourceFile in (Get-ChildItem -Path $NpcRoot -Recurse -File -Include *.cpp,*.h)) {
+    $sourceText = [System.IO.File]::ReadAllText($sourceFile.FullName)
+    if ([string]::IsNullOrEmpty($sourceText)) { continue }
+    $updatedText = [regex]::Replace($sourceText, '\bconcept\b', 'conceptId')
+    if ($updatedText -ne $sourceText) {
+        Set-Content -LiteralPath $sourceFile.FullName -Value $updatedText -Encoding utf8NoBOM
+        $conceptFilesChanged++
+    }
 }
-$speech = [regex]::Replace($speech, '\bconcept\b', 'conceptId')
-Set-Content -LiteralPath $SpeechHeader -Value $speech -Encoding utf8NoBOM
+if ($conceptFilesChanged -eq 0) {
+    throw "Could not locate any legacy 'concept' identifiers in the upstream C++ sources."
+}
 
 # Sanity check: no IA-32 detour engine or Linux-only build flags should remain.
 if ($cmake -match 'asm/asm\.c|(?m)^\s*CDetour/detours\.cpp|\-m32|\-msse|\-Wl,|error\(fixme\)') {
