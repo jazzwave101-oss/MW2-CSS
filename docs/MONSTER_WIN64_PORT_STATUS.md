@@ -41,7 +41,26 @@ The pinned upstream CS:S gamedata contains 56 signature records and 571 offset r
 - The existing Windows byte patterns and offsets belong to the old x86 build. They are reference material only and must not be copied into the x64 gamedata.
 - Three signatures and three offsets have no Windows value even in the old file; their x64 equivalents must be resolved or their dependent code paths deliberately removed.
 
-The user's x64 `server.dll` is the key input for rebuilding this table. Its CodeView record identifies a matching `server.pdb`; that record is only a PDB identity/path reference, not the full symbol database. If the matching PDB is available, it can substantially improve symbol and vtable recovery. The game DLLs should be used locally for analysis and must not be committed to this repository or included in the distributable artifact.
+The user's supplied x64 `server.dll` is now available for rebuilding this table. Its CodeView record identifies the matching `server.pdb`, but the PDB itself was not available. The DLL can still be disassembled and inspected for RTTI/vtables; symbol names and source-line mappings will be less accessible. Keep the game DLL local and out of the repository and distributable artifact.
+
+## Supplied CS:S server binary fingerprint
+
+The user has now supplied the exact Windows x64 `server.dll`. It was inspected locally and deliberately not committed to this repository or packaged with the extension.
+
+| Field | Value |
+|---|---|
+| PE format | PE32+ |
+| Machine | AMD64 (`0x8664`) |
+| File size | 7,888,536 bytes |
+| PE timestamp | 2026-12-15 20:06:58 UTC |
+| Image base | `0x180000000` |
+| Image size | `0x8c0000` |
+| SHA-256 | `5dd40ac953a64f7a865333c2d13d42b6c8b10123ff0cc9b0513e78aed67fad6c` |
+| CodeView PDB GUID | `CCC4C509-93AE-470F-8E55-C1A9C2866D14` |
+| CodeView PDB age | `44` |
+| Embedded PDB path | `C:\\buildworker\\rel_multiplayer_win64\\build\\src\\game\\server\\Release_cstrike\\server.pdb` |
+
+The matching PDB was not supplied. The GUID and age identify the exact PDB that would match this DLL, but they do not contain its symbols. The DLL is nevertheless usable for disassembly, RTTI/vtable investigation, and validating that any generated gamedata belongs to this exact build. A future gamedata generator should record and check the DLL SHA-256 and CodeView identity before allowing hooks to load.
 
 ## Next runtime-port milestone
 
@@ -57,4 +76,4 @@ Once x64 gamedata and layout checks are validated, remove the intentional `SDK_O
 
 ## Current status
 
-This branch remains an experimental port/build track, not a working replacement for the Linux extension yet. The latest completed compile reached native C++ translation units and exposed incompatibilities in the old vehicle subsystem and several 32-bit API assumptions. The build script now omits vehicle-only sources, removes their optional zombie/antlion vehicle branches, and patches the remaining x64 iterator, scanner-string, and SourceMod API mismatches. A fresh Windows x64 compile is in progress. No successful AMD64 DLL artifact has been verified yet. The exact CS:S `server.dll` needed to generate x64 gamedata is not present in the files accessible to this build.
+This branch remains an experimental port/build track, not a working replacement for the Linux extension yet. The latest completed compile reached native C++ translation units and exposed incompatibilities in the old vehicle subsystem and several 32-bit API assumptions. The build script now omits vehicle-only sources, removes their optional zombie/antlion vehicle branches, and patches the remaining x64 iterator, scanner-string, and SourceMod API mismatches. A fresh Windows x64 compile is in progress. No successful AMD64 DLL artifact has been verified yet. The exact CS:S `server.dll` has now been supplied and fingerprinted; x64 gamedata generation and validation are the next major runtime milestone. The matching PDB was not supplied.
