@@ -113,6 +113,7 @@ $hl2Lib = (Join-Path $Hl2SdkRoot "lib\public\x64").Replace('\','/')
 $replacement = @"
 target_compile_definitions(npcs-in-css PRIVATE
     COMPILER_MSVC
+    COMPILER_MSVC64
     _CRT_SECURE_NO_WARNINGS
     _CRT_NONSTDC_NO_DEPRECATE
     _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING
