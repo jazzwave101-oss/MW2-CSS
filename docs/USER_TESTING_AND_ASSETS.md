@@ -72,7 +72,9 @@ The server model diagnostic is `!mw2_assetdiag`. It reports whether the configur
 
 ## 8. HL2 NPC boundary and existing systems
 
-- `sm_cssmw2_hl2npc_enabled` remains `0`; `!mw2_npcdiag` should report the native extension unavailable/disabled on Windows x64.
+- `sm_cssmw2_hl2npc_enabled` remains `0`. The full-sized Windows x64 Monster candidate is compile-only, with no validated CS:S x64 gamedata. Do not copy it into the live server extensions folder.
+- `!mw2_npcdiag` may be run safely without the candidate installed; it reports whether `npc_antlionguard` and `npc_zombie` are registered by the active game/extension environment.
+- After a runtime-validated Monster build is available on an isolated server, install the complete matching upstream dependency set and test entity creation, AI, team hostility, health, assets, expiry and cleanup before enabling the cvar.
 - Conventional/Support menus, kill progress, Support War Credits, bot reinforcement behavior and Scout M1 War Machine should remain functional.
 - TF2 dispenser, APC, helicopter, gunship, payload and sentry behavior should be regression-tested after these changes.
 
