@@ -6,6 +6,7 @@
  //
  // Do not enable vehicle entities or call CPhysicsHook vehicle-script parsing
  // while these stubs are in use.
+#include "baseentity.h"
 #include "cbase.h"
 #include "vehicle_sounds.h"
 
