@@ -448,6 +448,200 @@ $entityManager = [regex]::Replace($entityManager,
 if ($entityManager -match 'pType->GetBaseType\(\);\s*do\s*\{') {
     throw "An unguarded legacy RTTI traversal remains in CEntityManager.cpp."
 }
+# On Win64, replace the x86 PhysIsInCallback pattern with the exact-build RTTI-backed
+# CCollisionEvent singleton discovered in the supplied CS:S server.dll. The helper
+# validates PE/CodeView identity and the three engine vtables before exposing it.
+$collisionHeader = '#include "rtti.h"'
+$collisionHeaderReplacement = @'
+#include "rtti.h"
+#if defined(_WIN64)
+#include <windows.h>
+#include <cstring>
+#include "modify/physics_collisionevent.h"
+extern CCollisionEvent *g_Collisions;
+static_assert(sizeof(CCollisionEvent) == 536, "Unexpected x64 CCollisionEvent layout.");
+
+namespace
+{
+constexpr uint32_t kCssServerTimestamp = 0x6B219DE2;
+constexpr uint32_t kCssServerImageSize = 0x008C0000;
+constexpr uint32_t kCollisionEventObjectRva = 0x006A8E90;
+constexpr uint32_t kCollisionEventVtableRvas[3] = { 0x0051DD40, 0x0051DDA0, 0x0051DDD0 };
+
+bool IsExpectedCssServerBuild(HMODULE module)
+{
+    if (module == nullptr)
+        return false;
+
+    const auto base = reinterpret_cast<uintptr_t>(module);
+    const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0)
+        return false;
+
+    const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS64 *>(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE ||
+        nt->FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64 ||
+        nt->FileHeader.TimeDateStamp != kCssServerTimestamp ||
+        nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
+        nt->OptionalHeader.SizeOfImage != kCssServerImageSize)
+        return false;
+
+    const auto &debug = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG];
+    if (debug.VirtualAddress == 0 || debug.Size < sizeof(IMAGE_DEBUG_DIRECTORY))
+        return false;
+
+    const auto *entries = reinterpret_cast<const IMAGE_DEBUG_DIRECTORY *>(base + debug.VirtualAddress);
+    const size_t count = debug.Size / sizeof(IMAGE_DEBUG_DIRECTORY);
+    static const GUID expectedGuid = {
+        0xCCC4C509, 0x93AE, 0x470F,
+        { 0x8E, 0x55, 0xC1, 0xA9, 0xC2, 0x86, 0x6D, 0x14 }
+    };
+
+    for (size_t i = 0; i < count; ++i)
+    {
+        if (entries[i].Type != IMAGE_DEBUG_TYPE_CODEVIEW ||
+            entries[i].AddressOfRawData == 0 || entries[i].SizeOfData < 24)
+            continue;
+
+        struct CodeViewRecord
+        {
+            DWORD signature;
+            GUID guid;
+            DWORD age;
+        };
+        const auto *record = reinterpret_cast<const CodeViewRecord *>(base + entries[i].AddressOfRawData);
+        if (record->signature == 0x53445352 && record->age == 44 &&
+            std::memcmp(&record->guid, &expectedGuid, sizeof(expectedGuid)) == 0)
+            return true;
+    }
+    return false;
+}
+
+bool ResolveEngineCollisionEvent(CCollisionEvent **result)
+{
+    if (result == nullptr)
+        return false;
+    *result = nullptr;
+
+    HMODULE server = GetModuleHandleA("server.dll");
+    if (!IsExpectedCssServerBuild(server))
+        return false;
+
+    const uintptr_t base = reinterpret_cast<uintptr_t>(server);
+    const auto *object = reinterpret_cast<CCollisionEvent *>(base + kCollisionEventObjectRva);
+    if (kCollisionEventObjectRva + sizeof(CCollisionEvent) > kCssServerImageSize)
+        return false;
+
+    const auto *vptrs = reinterpret_cast<const uintptr_t *>(object);
+    for (size_t i = 0; i < 3; ++i)
+    {
+        if (vptrs[i] != base + kCollisionEventVtableRvas[i])
+            return false;
+    }
+
+    // The same three-vptr signature must be unique in the server's writable data section.
+    const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS64 *>(base +
+        reinterpret_cast<const IMAGE_DOS_HEADER *>(base)->e_lfanew);
+    const IMAGE_SECTION_HEADER *section = IMAGE_FIRST_SECTION(nt);
+    uintptr_t dataStart = 0;
+    size_t dataSize = 0;
+    for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section)
+    {
+        if (std::strncmp(reinterpret_cast<const char *>(section->Name), ".data", 5) == 0)
+        {
+            dataStart = base + section->VirtualAddress;
+            dataSize = section->Misc.VirtualSize;
+            break;
+        }
+    }
+    if (dataStart == 0 || dataSize < sizeof(CCollisionEvent))
+        return false;
+
+    size_t matches = 0;
+    uintptr_t match = 0;
+    for (size_t offset = 0; offset + 3 * sizeof(uintptr_t) <= dataSize; offset += alignof(uintptr_t))
+    {
+        const auto *candidate = reinterpret_cast<const uintptr_t *>(dataStart + offset);
+        if (candidate[0] == base + kCollisionEventVtableRvas[0] &&
+            candidate[1] == base + kCollisionEventVtableRvas[1] &&
+            candidate[2] == base + kCollisionEventVtableRvas[2])
+        {
+            ++matches;
+            match = reinterpret_cast<uintptr_t>(candidate);
+        }
+    }
+    if (matches != 1 || match != reinterpret_cast<uintptr_t>(object))
+        return false;
+
+    *result = object;
+    return true;
+}
+
+bool MonsterPhysIsInCallback()
+{
+    IPhysicsEnvironment *environment = iphysics ? iphysics->GetActiveEnvironmentByIndex(0) : nullptr;
+    return (environment != nullptr && environment->IsInSimulation()) ||
+           (g_Collisions != nullptr && g_Collisions->IsInCallback());
+}
+} // namespace
+#endif
+'@
+if (-not $entityManager.Contains($collisionHeader)) {
+    throw "Could not locate the CEntityManager RTTI include for the x64 collision bridge."
+}
+$entityManager = $entityManager.Replace($collisionHeader, $collisionHeaderReplacement)
+
+$oldPhysicsCallback = @'
+	if (!pConfig->GetMemSig("PhysIsInCallback", &addr) || addr == NULL)
+	{
+		g_pSM->LogError(myself, "[CENTITY] Couldn't find sig: %s.", "PhysIsInCallback");
+		return false;
+	}
+
+	PhysIsInCallback = (PhysIsInCallbackFuncType)addr;
+'@
+$newPhysicsCallback = @'
+#if defined(_WIN64)
+	if (!ResolveEngineCollisionEvent(&g_Collisions))
+	{
+		g_pSM->LogError(myself, "[CENTITY] This CS:S server.dll does not match the validated x64 CCollisionEvent layout.");
+		return false;
+	}
+	PhysIsInCallback = &MonsterPhysIsInCallback;
+#else
+	if (!pConfig->GetMemSig("PhysIsInCallback", &addr) || addr == NULL)
+	{
+		g_pSM->LogError(myself, "[CENTITY] Couldn't find sig: %s.", "PhysIsInCallback");
+		return false;
+	}
+	PhysIsInCallback = (PhysIsInCallbackFuncType)addr;
+#endif
+'@
+if (-not $entityManager.Contains($oldPhysicsCallback)) {
+    throw "Could not locate the legacy PhysIsInCallback setup block."
+}
+$entityManager = $entityManager.Replace($oldPhysicsCallback, $newPhysicsCallback)
+Set-Content -LiteralPath $EntityManagerFile -Value $entityManager -Encoding utf8NoBOM
+
+# The engine CCollisionEvent pointer is now established by the exact-build resolver
+# before HelperFunction::Initialize; do not request its obsolete x86 global offset.
+$SignFuncFile = Join-Path $NpcRoot "sign_func.cpp"
+$sign = Get-Content -LiteralPath $SignFuncFile -Raw
+$oldCollisionGlobal = [string][char]9 + 'GET_VARIABLE(g_Collisions, CCollisionEvent *);'
+$newCollisionGlobal = @'
+#if !defined(_WIN64)
+	GET_VARIABLE(g_Collisions, CCollisionEvent *);
+#else
+	if (g_Collisions == nullptr)
+		return false;
+#endif
+'@
+if (-not $sign.Contains($oldCollisionGlobal)) {
+    throw "Could not locate HelperFunction::Initialize g_Collisions gamedata lookup."
+}
+$sign = $sign.Replace($oldCollisionGlobal, $newCollisionGlobal)
+Set-Content -LiteralPath $SignFuncFile -Value $sign -Encoding utf8NoBOM
+
 Set-Content -LiteralPath $EntityManagerFile -Value $entityManager -Encoding utf8NoBOM
 
 # Fix additional pointer-width assumptions in shared CEntity helpers.
