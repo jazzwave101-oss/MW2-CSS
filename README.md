@@ -4,7 +4,7 @@ A Counter-Strike: Source (Source 1) gameplay project bringing MW2-style killstre
 
 ## Current development state
 
-The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`; the current working source is v0.7.6-dev8. GitHub Actions run #86 compiled v0.7.6-dev7 with SourceMod 1.13.0.7481: **0 errors, 252 warnings**. The changes are in draft PR #6; APC landing, bot loadout use, shield operation and new air-support behaviour still require Windows x64 live testing.
+The current development branch is `feature/cssdm-mw2-objective-respawn`; the Doctrines plugin is v0.7.6-dev9. GitHub Actions run #92 compiled it with SourceMod 1.13.0.7527: **0 errors, 253 warnings**. The 50% Conventional death penalty is compile-verified and still needs Windows x64 gameplay testing.
 
 ## v0.7.4 native gameplay stability pass
 
@@ -60,6 +60,7 @@ No Valve-owned model, material, sound, particle or map binaries are committed he
 - `CHANGELOG_v0.7.4-dev.md`
 - `CHANGELOG_v0.7.5-dev.md`
 - `CHANGELOG_v0.7.6-dev7.md`
+- `CHANGELOG_v0.7.6-dev9.md`
 
 ## Compatibility boundaries
 
@@ -71,4 +72,4 @@ No Valve-owned model, material, sound, particle or map binaries are committed he
 
 ## Builds
 
-The SourcePawn workflow compiles `scripting/css_mw2_doctrines.sp` with SourceMod 1.13.0-git7481 and uploads `css_mw2_doctrines.smx`. The separate Monster workflow builds the Windows x64 extension probe.
+The SourcePawn workflow compiles `scripting/css_mw2_doctrines.sp` with SourceMod 1.13.0-git7527 and uploads `css_mw2_doctrines.smx`. The separate Monster workflow builds the Windows x64 extension probe.
