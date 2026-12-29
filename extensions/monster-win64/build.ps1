@@ -373,6 +373,53 @@ if ($entityManager -match 'pType->GetBaseType\(\);\s*do\s*\{') {
 }
 Set-Content -LiteralPath $EntityManagerFile -Value $entityManager -Encoding utf8NoBOM
 
+# Fix additional pointer-width assumptions in shared CEntity helpers.
+$NetworkVarFile = Join-Path $NpcRoot "CEntity\modify\networkvar.h"
+$networkVar = Get-Content -LiteralPath $NetworkVarFile -Raw
+if (-not $networkVar.Contains('#include "convar.h"')) {
+    throw "Could not locate the networkvar.h include block."
+}
+if (-not $networkVar.Contains('#define MyOffsetOf( type, var ) ( (int)&((type*)0)->var )')) {
+    throw "Could not locate the legacy MyOffsetOf pointer-to-int macro."
+}
+$networkVar = $networkVar.Replace('#include "convar.h"', '#include "convar.h"' + [Environment]::NewLine + '#include <cstdint>')
+$networkVar = $networkVar.Replace(
+    '#define MyOffsetOf( type, var ) ( (int)&((type*)0)->var )',
+    '#define MyOffsetOf( type, var ) ( static_cast<int>(reinterpret_cast<std::uintptr_t>(&((type*)0)->var)) )')
+Set-Content -LiteralPath $NetworkVarFile -Value $networkVar -Encoding utf8NoBOM
+
+$AnimatingFile = Join-Path $NpcRoot "CEntity\Class\CAnimating.cpp"
+$animating = Get-Content -LiteralPath $AnimatingFile -Raw
+if (-not $animating.Contains('#include "CAnimating.h"')) {
+    throw "Could not locate CAnimating.cpp include block."
+}
+if (-not $animating.Contains('return *reinterpret_cast<int*>((unsigned long)BaseEntity() + offs);')) {
+    throw "Could not locate the legacy CAnimating base-entity pointer cast."
+}
+$animating = $animating.Replace('#include "CAnimating.h"', '#include "CAnimating.h"' + [Environment]::NewLine + '#include <cstdint>')
+$animating = $animating.Replace(
+    'return *reinterpret_cast<int*>((unsigned long)BaseEntity() + offs);',
+    'return *reinterpret_cast<int *>(reinterpret_cast<std::uintptr_t>(BaseEntity()) + static_cast<std::intptr_t>(offs));')
+Set-Content -LiteralPath $AnimatingFile -Value $animating -Encoding utf8NoBOM
+
+$PropVehicleFile = Join-Path $NpcRoot "CEntity\Class\CPropVehicle.cpp"
+$propVehicle = Get-Content -LiteralPath $PropVehicleFile -Raw
+if (-not $propVehicle.Contains('#include "CPropVehicle.h"')) {
+    throw "Could not locate CPropVehicle.cpp include block."
+}
+if (-not $propVehicle.Contains('CBaseHandle myRef((unsigned long)pData);') -or
+    -not $propVehicle.Contains('timersys->CreateTimer(&sFixTimer, 1.0f, (void*) myRef, TIMER_FLAG_NO_MAPCHANGE);')) {
+    throw "Could not locate the CPropVehicle timer handle casts."
+}
+$propVehicle = $propVehicle.Replace('#include "CPropVehicle.h"', '#include "CPropVehicle.h"' + [Environment]::NewLine + '#include <cstdint>')
+$propVehicle = $propVehicle.Replace(
+    'CBaseHandle myRef((unsigned long)pData);',
+    'CBaseHandle myRef(static_cast<unsigned int>(reinterpret_cast<std::uintptr_t>(pData)));')
+$propVehicle = $propVehicle.Replace(
+    'timersys->CreateTimer(&sFixTimer, 1.0f, (void*) myRef, TIMER_FLAG_NO_MAPCHANGE);',
+    'timersys->CreateTimer(&sFixTimer, 1.0f, reinterpret_cast<void *>(static_cast<std::uintptr_t>(static_cast<std::uint32_t>(myRef))), TIMER_FLAG_NO_MAPCHANGE);')
+Set-Content -LiteralPath $PropVehicleFile -Value $propVehicle -Encoding utf8NoBOM
+
 # Sanity check: no IA-32 detour engine or Linux-only build flags should remain.
 if ($cmake -match 'asm/asm\.c|(?m)^\s*CDetour/detours\.cpp|\-m32|\-msse|\-Wl,|error\(fixme\)') {
     throw "Legacy 32-bit/Linux compiler or detour configuration remains in patched CMakeLists.txt."
