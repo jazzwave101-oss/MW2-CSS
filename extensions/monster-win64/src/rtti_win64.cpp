@@ -206,7 +206,8 @@ public:
 
         const auto *typeDescriptor =
             ResolveRva<unsigned char>(m_Context, descriptor->typeDescriptorRva);
-        if (typeDescriptor == nullptr)
+        if (typeDescriptor == nullptr ||
+            !IsReadableRange(typeDescriptor, sizeof(void *) * 2 + 2))
             return;
 
         m_TypeInfo = reinterpret_cast<const std::type_info *>(typeDescriptor);
@@ -265,6 +266,11 @@ public:
                 base,
                 m_Offset + static_cast<ptrdiff_t>(base->where.memberDisplacement),
                 m_Context);
+            if (!m_Bases[constructed].IsValid())
+            {
+                m_Bases[constructed].~CBaseType();
+                break;
+            }
 
             ++constructed;
             index += base->containedBaseCount + 1;
@@ -286,6 +292,11 @@ public:
             m_Bases[i].~CBaseType();
 
         std::free(m_Bases);
+    }
+
+    bool IsValid() const
+    {
+        return m_TypeInfo != nullptr;
     }
 
     ptrdiff_t GetOffset() override
@@ -347,6 +358,11 @@ public:
             return;
 
         m_Type = new (std::nothrow) CBaseType(rootDescriptor, 0, context);
+        if (m_Type != nullptr && !m_Type->IsValid())
+        {
+            delete m_Type;
+            m_Type = nullptr;
+        }
     }
 
     ~ClassTypeWrapper() override
