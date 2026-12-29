@@ -573,6 +573,35 @@ $keyValueInsertAt = $fakeBasePublic + "public:".Length
 $cEntityHeaderText = $cEntityHeaderText.Insert($keyValueInsertAt, [Environment]::NewLine + $keyValueStubs)
 Set-Content -LiteralPath $CEntityHeader -Value $cEntityHeaderText -Encoding utf8NoBOM
 
+# Convert legacy fake handles explicitly when comparing or storing against typed handles.
+$CombatCharacterSource = Join-Path $NpcRoot "CEntity\Class\CCombatCharacter.cpp"
+$combatText = Get-Content -LiteralPath $CombatCharacterSource -Raw
+$oldActiveWeaponCompare = "if ( pWeapon == m_hActiveWeapon )"
+$newActiveWeaponCompare = "if ( static_cast<CEntity *>(pWeapon) == m_hActiveWeapon.Get() )"
+if (-not $combatText.Contains($oldActiveWeaponCompare)) {
+    throw "Could not locate the fake-handle comparison in CCombatCharacter::Weapon_Detach."
+}
+$combatText = $combatText.Replace($oldActiveWeaponCompare, $newActiveWeaponCompare)
+Set-Content -LiteralPath $CombatCharacterSource -Value $combatText -Encoding utf8NoBOM
+
+$TriggerSource = Join-Path $NpcRoot "CEntity\Class\CTrigger.cpp"
+$triggerText = Get-Content -LiteralPath $TriggerSource -Raw
+$oldTriggerHandle = @'
+    CFakeHandle hOther;
+    hOther.Set((pOther)?pOther->BaseEntity():NULL);
+    return ( m_hTouchingEntities->Find( hOther ) != m_hTouchingEntities->InvalidIndex() );
+'@
+$newTriggerHandle = @'
+    EHANDLE hOther;
+    hOther.Set((pOther)?pOther->BaseEntity():NULL);
+    return ( m_hTouchingEntities->Find( hOther ) != m_hTouchingEntities->InvalidIndex() );
+'@
+if (-not $triggerText.Contains($oldTriggerHandle)) {
+    throw "Could not locate the CFakeHandle lookup in CTrigger::IsTouching."
+}
+$triggerText = $triggerText.Replace($oldTriggerHandle, $newTriggerHandle)
+Set-Content -LiteralPath $TriggerSource -Value $triggerText -Encoding utf8NoBOM
+
 $EntitySource = Join-Path $NpcRoot "CEntity\CEntity.cpp"
 $entityText = Get-Content -LiteralPath $EntitySource -Raw
 $oldVectorNull = "RETURN_META_VALUE(MRES_IGNORED, NULL);"
