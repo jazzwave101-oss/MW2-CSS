@@ -26,7 +26,7 @@ The active development branch is `feature/v0.7.5-vehicles-assets-agents-audio`; 
 - **Team balance:** `sm_cssmw2_disable_engine_autobalance 1` disables `mp_autoteambalance` and `mp_limitteams` while the plugin is active, then restores their previous values when it unloads.
 - **Agent selection:** living players can choose a different CS:S agent during buy time; the skin is queued for their next spawn/round. `kill` and `explode` are blocked during buy time, and the recurring doctrine popup is replaced by an agent-change hint.
 - **Strike ambience:** helicopter call-ins use CS:S `ambient/overhead/hel1.wav` / `hel2.wav`; Gunship/plane call-ins use `plane1.wav`, `plane2.wav` or `plane3.wav`.
-- **HL2 NPCs:** the real HL2 NPC reinforcement cvar remains disabled (`sm_cssmw2_hl2npc_enabled 0`). The current Windows x64 listen-server build does not include the required Windows-native NPC extension.
+- **HL2 NPCs:** real HL2 NPC reinforcements remain disabled by default (`sm_cssmw2_hl2npc_enabled 0`). The plugin already uses Monster's native entity-factory contract (`CreateEntityByName` / `DispatchSpawn`) for `npc_antlionguard` and `npc_zombie`, but the newly built Windows x64 Monster DLL is explicitly compile-only and does not yet have validated CS:S x64 gamedata. Do not install it on the main listen server. See `docs/MONSTER_EXTENSION_WIN64_STATUS.md`.
 
 ## Preserved gameplay systems
 
@@ -47,7 +47,7 @@ No Valve-owned model, material, sound, particle or map binaries are committed he
 ## Project tracks
 
 - **Gameplay plugin:** SourcePawn owns roles/doctrines, reward progression, first-person team-only VSAT contact markers, bot intelligence, reinforcements, scripted vehicles, the Level 3 sentry and Engineer dispenser.
-- **Native Monster extension:** separate optional C++ workstream. The Windows x64 probe is only a loader/ABI test, not a completed NPC port.
+- **Native Monster extension:** separate optional C++ workstream. The Stage 1 DLL is only a loader probe; a separate full-sized Windows x64 candidate has been compiled but is explicitly compile-only, with no validated CS:S x64 gamedata or runtime test. It is not bundled or enabled.
 - **Skeleton NPCs:** deferred; the current vehicle-support design does not need a separate Skeleton bot system.
 
 ## Key documentation
@@ -57,6 +57,7 @@ No Valve-owned model, material, sound, particle or map binaries are committed he
 - `docs/FEATURE_SPECS.md`
 - `docs/TF2_ASSET_PORTING.md`
 - `docs/USER_TESTING_AND_ASSETS.md`
+- `docs/MONSTER_EXTENSION_WIN64_STATUS.md`
 - `CHANGELOG_v0.7.4-dev.md`
 - `CHANGELOG_v0.7.5-dev.md`
 - `CHANGELOG_v0.7.6-dev7.md`
@@ -71,4 +72,4 @@ No Valve-owned model, material, sound, particle or map binaries are committed he
 
 ## Builds
 
-The SourcePawn workflow compiles `scripting/css_mw2_doctrines.sp` with SourceMod 1.13.0-git7481 and uploads `css_mw2_doctrines.smx`. The separate Monster workflow builds the Windows x64 extension probe.
+The SourcePawn workflow compiles `scripting/css_mw2_doctrines.sp` with SourceMod 1.13.0-git7481 and uploads `css_mw2_doctrines.smx`. The separate Monster workflow still builds only the Stage 1 Windows x64 loader probe; the full Monster candidate is not built by that workflow.
