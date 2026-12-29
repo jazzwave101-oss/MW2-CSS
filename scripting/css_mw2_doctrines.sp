@@ -56,15 +56,15 @@
  *     adds stationary APC sentries, Emergency Recall, a persistent healing field,
  *     Stim/Overheal, incendiary zones, Hunter-Killer direct shots and a manual
  *     five-shell Scout War Machine. Conventional rewards now have distinct effects.
- *     Normal live-round deaths now halve fractional Conventional kill progress.
+ *     Normal live-round deaths remove half of the Conventional kills earned since the current spawn.
  * v0.5.1 fixes Support switch-case statement blocks and reserved-word vector naming.
  * v0.5.3 fixes SourcePawn GetClientWeapon() void-return usage.
  * v0.6.0 is the first live-playtest refinement: CSS:DM loadout timing, round
- *     doctrine prompts, half-progress death penalty, reinforcement reliability,
+ *     doctrine prompts, current-life-only death penalty, reinforcement reliability,
  *     team recon markers, support tuning, AWP economy, bomber sweep trajectories,
  *     APC movement and dedicated Engineer floor-turret visuals.
  * v0.6.0 applies first-playtest fixes: delayed CSS:DM loadouts, round doctrine prompt,
- *     half-streak death penalty, clearer !ks status, more reliable native bot call-ins,
+ *     current-life-only streak death penalty, clearer !ks status, more reliable native bot call-ins,
  *     300-HP squads without shield props, safer swept air payloads, support buffs,
  *     team resupply, dedicated turret model, and improved APC step traversal.
  * v0.4.2 tightens Scout's SMG-only active perk, resets movement buffs on death,
@@ -105,7 +105,7 @@
 #include <sdktools_tempents_stocks>
 #include <sdkhooks>
 
-#define PLUGIN_VERSION "0.7.6-dev10"
+#define PLUGIN_VERSION "0.7.6-dev11"
 #define ROLE_COUNT 9
 #define REWARD_SLOTS 4
 #define BOMBSITE_COUNT 2
@@ -288,7 +288,8 @@ int g_iOriginalLimitTeams;
 
 int g_iRole[MAXPLAYERS + 1];
 int g_iDoctrine[MAXPLAYERS + 1];
-float g_fKillProgress[MAXPLAYERS + 1]; // Conventional progress; halved on death, retained across rounds
+float g_fKillProgress[MAXPLAYERS + 1]; // Persistent Conventional progress; only current-life kills are penalized on death
+int g_iLifeKillCount[MAXPLAYERS + 1]; // Conventional kills earned since the latest player_spawn
 int g_iRewardStock[MAXPLAYERS + 1][ROLE_COUNT][REWARD_SLOTS];
 int g_iWarCredits[MAXPLAYERS + 1][ROLE_COUNT];
 int g_iHERemaining[MAXPLAYERS + 1];
@@ -749,6 +750,7 @@ void ResetClientState(int client)
     g_iRole[client] = Role_None;
     g_iDoctrine[client] = Doctrine_None;
     g_fKillProgress[client] = 0;
+    g_iLifeKillCount[client] = 0;
     g_iHERemaining[client] = 0;
     g_iWarMachineAmmo[client] = 0;
     g_iPendingRewardSlot[client] = -1;
@@ -1504,6 +1506,7 @@ public int MenuHandler_Doctrine(Menu menu, MenuAction action, int client, int it
             {
                 g_iDoctrine[client] = (choice == 1) ? Doctrine_Conventional : Doctrine_Support;
                 g_fKillProgress[client] = 0;
+                g_iLifeKillCount[client] = 0;
                 if (choice == 1)
                     PrintToChat(client, "\x04[MW2]\x01 Conventional doctrine selected. Consecutive kills unlock four killstreak rewards.");
                 else
@@ -1538,7 +1541,7 @@ void ShowKillstreakMenu(int client)
     char roleName[48], title[128], progress[16];
     GetRoleName(role, roleName, sizeof(roleName));
     FormatKillProgress(g_fKillProgress[client], progress, sizeof(progress));
-    Format(title, sizeof(title), "%s CONVENTIONAL KILLSTREAKS\nProgress: %s kills (halved on death)", roleName, progress);
+    Format(title, sizeof(title), "%s CONVENTIONAL KILLSTREAKS\nProgress: %s kills (half of this life lost on death)", roleName, progress);
     Menu menu = new Menu(MenuHandler_Killstreak);
     menu.SetTitle(title);
 
@@ -1740,7 +1743,7 @@ void ShowHelpPage(int client, int page)
         menu.AddItem("INFO", "!class detects your role from your current CS:S skin; !doctrine changes doctrine.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "!loadout shows your current role, doctrine, progress and reward stock.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Targeted killstreaks: choose A/B on detected de_ bombsites; other maps use your crosshair.", ITEMDRAW_DISABLED);
-        menu.AddItem("INFO", "Dying halves current kill progress; earned reward stock and War Credits remain.", ITEMDRAW_DISABLED);
+        menu.AddItem("INFO", "Death removes half of your current-life kills from progress; earlier progress and earned stock remain.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Weapons, pickups, buying rules and cash are controlled by native CS:S.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Managed reinforcements last 180 seconds and survive round transitions; map changes clean them up.", ITEMDRAW_DISABLED);
         menu.AddItem("INFO", "Diagnostics: !mw2_botdiag | optional NPC extension: !mw2_npcdiag", ITEMDRAW_DISABLED);
@@ -2416,6 +2419,7 @@ void AwardConventionalKill(int client)
         return;
 
     float previousProgress = g_fKillProgress[client];
+    g_iLifeKillCount[client]++;
     g_fKillProgress[client] += 1.0;
     for (int slot = 0; slot < REWARD_SLOTS; slot++)
     {
@@ -2431,7 +2435,7 @@ void AwardConventionalKill(int client)
     }
     char progress[16];
     FormatKillProgress(g_fKillProgress[client], progress, sizeof(progress));
-    PrintToChat(client, "\x04[MW2]\x01 Killstreak progress: %s kills. Death halves remaining progress.", progress);
+    PrintToChat(client, "\x04[MW2]\x01 Killstreak progress: %s kills. Death removes half of this life's kills from progress.", progress);
 }
 
 void AwardWarCredits(int client, int amount)
@@ -2641,6 +2645,9 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
     int client = GetClientOfUserId(event.GetInt("userid"));
     if (!IsValidClient(client))
         return;
+
+    // A new life starts here; the persistent streak total is intentionally kept.
+    g_iLifeKillCount[client] = 0;
 
     if (g_bTacticalC4ActiveThisRound && GetClientTeam(client) == TEAM_T && !g_bTacticalC4Issued[client])
         CreateTimer(0.10, Timer_GiveTacticalC4, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
@@ -2909,6 +2916,7 @@ public void Event_PlayerTeam(Event event, const char[] name, bool dontBroadcast)
     if (!IsValidClient(client))
         return;
     int team = event.GetInt("team");
+    g_iLifeKillCount[client] = 0;
     if (team != TEAM_T)
         g_bTacticalC4Issued[client] = false;
     g_bHeavyArmorCacheActive[client] = false;
@@ -2940,16 +2948,25 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
     int attacker = GetClientOfUserId(event.GetInt("attacker"));
     if (IsValidClient(victim))
     {
-        // Death halves unspent Conventional progress only. Earned reward stock,
-        // Support War Credits and unused War Machine shells remain persistent.
-        if (g_iDoctrine[victim] == Doctrine_Conventional && g_fKillProgress[victim] > 0.0)
+        // Only kills earned since this player's latest spawn are penalized.
+        // Progress carried from earlier lives, earned reward stock, Support War
+        // Credits and unused War Machine shells remain untouched.
+        int currentLifeKills = g_iLifeKillCount[victim];
+        if (g_iDoctrine[victim] == Doctrine_Conventional && currentLifeKills > 0)
         {
             char previousProgress[16], remainingProgress[16];
             FormatKillProgress(g_fKillProgress[victim], previousProgress, sizeof(previousProgress));
-            g_fKillProgress[victim] *= 0.5;
+
+            float lostProgress = float(currentLifeKills) * 0.5;
+            if (lostProgress > g_fKillProgress[victim])
+                lostProgress = g_fKillProgress[victim];
+            g_fKillProgress[victim] -= lostProgress;
+
             FormatKillProgress(g_fKillProgress[victim], remainingProgress, sizeof(remainingProgress));
-            PrintToChat(victim, "\x04[MW2]\x01 Death penalty: killstreak progress halved (%s -> %s). Earned reward stock is preserved.", previousProgress, remainingProgress);
+            PrintToChat(victim, "\x04[MW2]\x01 Death penalty: half of your %d current-life kills removed (%.1f progress; %s -> %s). Earlier progress and earned reward stock are preserved.",
+                currentLifeKills, lostProgress, previousProgress, remainingProgress);
         }
+        g_iLifeKillCount[victim] = 0;
 
         g_iHERemaining[victim] = 0;
         g_bHeavyArmorCacheActive[victim] = false;
@@ -3495,6 +3512,7 @@ bool AssignRoleFromPlayerSkin(int client, bool announce)
         g_iRole[client] = detected;
         g_iDoctrine[client] = Doctrine_None;
         g_fKillProgress[client] = 0;
+        g_iLifeKillCount[client] = 0;
         g_iHERemaining[client] = 0;
         g_iWarMachineAmmo[client] = 0;
         g_fDamageBoostUntil[client] = 0.0;
