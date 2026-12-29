@@ -518,6 +518,69 @@ bool IsExpectedCssServerBuild(HMODULE module)
     return false;
 }
 
+constexpr uint32_t kFireOutputRva = 0x00164C00;
+constexpr unsigned char kFireOutputPrologue[] = {
+    0x48, 0x8B, 0xC4, 0x48, 0x89, 0x50, 0x10, 0x48, 0x89, 0x48, 0x08,
+    0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xEC,
+    0xC8, 0x01, 0x00, 0x00, 0x4C, 0x8B, 0x71, 0x18, 0x45, 0x33, 0xED,
+    0x4D, 0x8B, 0xF9, 0x4D, 0x8B, 0xE0, 0x4D, 0x85, 0xF6
+};
+
+bool ResolveEngineFireOutput(FireOutputFuncType *result)
+{
+    if (result == nullptr)
+        return false;
+    *result = nullptr;
+
+    HMODULE server = GetModuleHandleA("server.dll");
+    if (!IsExpectedCssServerBuild(server))
+        return false;
+
+    const uintptr_t base = reinterpret_cast<uintptr_t>(server);
+    if (kFireOutputRva + sizeof(kFireOutputPrologue) > kCssServerImageSize)
+        return false;
+
+    const auto *function = reinterpret_cast<const unsigned char *>(base + kFireOutputRva);
+    if (std::memcmp(function, kFireOutputPrologue, sizeof(kFireOutputPrologue)) != 0)
+        return false;
+
+    const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+    const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS64 *>(base + dos->e_lfanew);
+    const IMAGE_SECTION_HEADER *section = IMAGE_FIRST_SECTION(nt);
+    uintptr_t textStart = 0;
+    size_t textSize = 0;
+    for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section)
+    {
+        if (std::strncmp(reinterpret_cast<const char *>(section->Name), ".text", 5) == 0 &&
+            (section->Characteristics & IMAGE_SCN_MEM_EXECUTE) != 0)
+        {
+            textStart = base + section->VirtualAddress;
+            textSize = section->Misc.VirtualSize;
+            break;
+        }
+    }
+    if (textStart == 0 || textSize < sizeof(kFireOutputPrologue))
+        return false;
+
+    size_t matches = 0;
+    uintptr_t match = 0;
+    for (size_t offset = 0; offset + sizeof(kFireOutputPrologue) <= textSize; ++offset)
+    {
+        const auto *candidate = reinterpret_cast<const unsigned char *>(textStart + offset);
+        if (std::memcmp(candidate, kFireOutputPrologue, sizeof(kFireOutputPrologue)) == 0)
+        {
+            ++matches;
+            match = reinterpret_cast<uintptr_t>(candidate);
+        }
+    }
+
+    if (matches != 1 || match != base + kFireOutputRva)
+        return false;
+
+    *result = reinterpret_cast<FireOutputFuncType>(base + kFireOutputRva);
+    return true;
+}
+
 bool ResolveEngineCollisionEvent(CCollisionEvent **result)
 {
     if (result == nullptr)
@@ -622,6 +685,36 @@ if (-not $entityManager.Contains($oldPhysicsCallback)) {
     throw "Could not locate the legacy PhysIsInCallback setup block."
 }
 $entityManager = $entityManager.Replace($oldPhysicsCallback, $newPhysicsCallback)
+$oldFireOutputBlock = @'
+	if (!pConfig->GetMemSig("FireOutput", &addr) || addr == NULL)
+	{
+		g_pSM->LogError(myself, "[CENTITY] Couldn't find sig: %s.", "FireOutput");
+		return false;
+	}
+
+	FireOutputFunc = (FireOutputFuncType)addr;
+'@
+$newFireOutputBlock = @'
+#if defined(_WIN64)
+	if (!ResolveEngineFireOutput(&FireOutputFunc))
+	{
+		g_pSM->LogError(myself, "[CENTITY] This CS:S server.dll does not match the validated x64 FireOutput entry.");
+		return false;
+	}
+#else
+	if (!pConfig->GetMemSig("FireOutput", &addr) || addr == NULL)
+	{
+		g_pSM->LogError(myself, "[CENTITY] Couldn't find sig: %s.", "FireOutput");
+		return false;
+	}
+	FireOutputFunc = (FireOutputFuncType)addr;
+#endif
+'@
+if (-not $entityManager.Contains($oldFireOutputBlock)) {
+    throw "Could not locate the legacy FireOutput gamedata setup block."
+}
+$entityManager = $entityManager.Replace($oldFireOutputBlock, $newFireOutputBlock)
+
 Set-Content -LiteralPath $EntityManagerFile -Value $entityManager -Encoding utf8NoBOM
 
 # The engine CCollisionEvent pointer is now established by the exact-build resolver
